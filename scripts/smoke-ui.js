@@ -359,6 +359,24 @@ const PORT = process.env.PORT || 8765;
   });
   console.log('[rubrica] excepción N/A de Dirección General', JSON.stringify(na));
   if (!na.ok) hallazgos.push({ vista: 'rubrica:naAsesor', na });
+  // Selectores de semana de Desempeño (3-dic-2026): muestran las semanas del reporte que está en
+  // pantalla y, si se mueven sin generar, avisan que los números no cambian hasta pulsar Generar.
+  VISTA = 'desempeno:rangoSelectores';
+  const rs = await page.evaluate(() => {
+    const aggPrev = slaState.agg, si = document.getElementById('sla-sem-ini'), sf = document.getElementById('sla-sem-fin'), av = document.getElementById('sla-aviso-rango');
+    const prevI = si.value, prevF = sf.value;
+    slaState.agg = { ts: Date.now(), rango: ['2026-W40', '2026-W41', '2026-W42'], leads: [] };
+    slaPopulateWeeks(); slaSelSemanas('2026-W40', '2026-W42'); slaAvisoRango();
+    const r = { sel: si.value + '→' + sf.value, ocultoIgual: av.style.display === 'none' };
+    si.value = '2026-W41'; slaAvisoRango();
+    r.visibleDistinto = av.style.display !== 'none' && /Lo que ves es el reporte de 3 semanas, del 28-sep-2026 al 18-oct-2026/.test(av.innerText) && /Elegiste 2 semanas/.test(av.innerText)
+      && document.getElementById('sla-refresh').classList.contains('sla-btn-pendiente');
+    slaState.agg = aggPrev; slaPopulateWeeks(); si.value = prevI; sf.value = prevF; slaAvisoRango();
+    r.ok = r.sel === '2026-W40→2026-W42' && r.ocultoIgual && r.visibleDistinto;
+    return r;
+  });
+  console.log('[desempeño] selectores de semana y aviso', JSON.stringify(rs));
+  if (!rs.ok) hallazgos.push({ vista: 'desempeno:rangoSelectores', rs });
   // Change Spec v1.1 (Lead Filters, 1-oct-2026): los diez casos de aceptación de la
   // sección 6, con el código real de la página y datos sintéticos de la semana 5–11 oct.
   // El corte de actividad posterior a la descalificación (caso 2) vive en el backend y lo

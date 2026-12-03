@@ -1118,6 +1118,12 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     quepa sin scroll horizontal (probado a 1024 px). La fila "Fuera del equipo de ventas"
     lleva los dueños en su nota, que se parte en renglones, y no en la columna Asesor (la
     estiraba y dejaba un hueco entre el nombre y N).
+  - **Selectores de semana** (3-dic-2026): no filtran lo que está en pantalla; solo dicen qué
+    semanas leer al pulsar **Generar reporte** (1–3 min, relee el CRM y reemplaza el reporte
+    compartido de todo el equipo). Al abrir, ahora muestran las semanas del reporte guardado
+    (antes, la semana en curso: quien pulsaba Generar regeneraba otro rango sin saberlo). Si se
+    mueven sin generar, un aviso dice qué semanas se están viendo y el botón se resalta
+    (`slaAvisoRango`). La generación automática de la semana nueva sigue usando la semana en curso.
   - **Umbrales con fecha de vigencia** (Change Spec v1.2 de Dirección General,
     25-sep-2026). Velocidad de primer contacto pasa de 10·20·30·45 (la recalibración de
     la spec v1.0 al cambiar la ventana a 5 min, rechazada por laxa) a **20·40·60·80**,
