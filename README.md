@@ -1104,6 +1104,15 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
   la ficha ni en el selector de asesor—: "sin muestra suficiente", nunca un 1; con 5 o
   más se califica. La spec v1.0/v1.2 pedía 10; Dirección General la bajó a 5 el
   30-sep-2026 (`SLA_MIN_N`), para todos los periodos.
+  - **Excepciones de Dirección General por asesor** (`SLA_NA_ASESOR`, 3-dic-2026): una
+    sub-nota puede salir N/A para un asesor por decisión de Dirección General, no por falta
+    de dato. Como cualquier N/A, no cuenta en su nota global. La tabla la marca **N/A\***
+    (con la decisión en el tooltip y en una nota bajo la tabla) y la ficha conserva sus
+    números ("2 de 3 descalificados…") para que se vea qué se exceptuó. Se empata por
+    nombre contra el usuario de GHL, sin acentos ni mayúsculas (nombre completo o sus
+    primeras palabras), y aplica a todo periodo. Hoy: **Alexander** en cierre de ciclo
+    (break up), para dejarlo como Fernando Ibarra, que sale N/A por no tener
+    descalificados. Quitar o agregar una excepción es editar esa lista (requiere deploy).
   - **Umbrales con fecha de vigencia** (Change Spec v1.2 de Dirección General,
     25-sep-2026). Velocidad de primer contacto pasa de 10·20·30·45 (la recalibración de
     la spec v1.0 al cambiar la ventana a 5 min, rechazada por laxa) a **20·40·60·80**,

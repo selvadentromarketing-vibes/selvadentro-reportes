@@ -335,6 +335,30 @@ const PORT = process.env.PORT || 8765;
   console.log('[rubrica v1.2] periodos', JSON.stringify(rb.periodos), '· W39 8/20 →', rb.w39_8de20, '· W41 8/20 →', rb.w41_8de20);
   console.log('[rubrica v1.2] pantalla', JSON.stringify(rb.ui), '· guardado', rb.guardado, '· inválido →', rb.invalido);
   if (!rb.ok) hallazgos.push({ vista: 'rubrica:v1.2', rb });
+  // Excepción de Dirección General (3-dic-2026): el break up de Alexander sale N/A* y no cuenta en
+  // su nota global; otro asesor con los mismos leads conserva su nota de cierre de ciclo.
+  VISTA = 'rubrica:naAsesor';
+  const na = await page.evaluate(() => {
+    // 6 leads, 3 descalificados y 2 con la escalera completa: 66.7% → cierre 5; cadencia 0% → 1
+    const leads = (u) => Array.from({ length: 6 }, (_, i) => ({ id: u + i, u, sd: false, bucket: 'b5', d10: 0, lv: i < 3 ? 'desc' : 'nc', breakup: i < 2, ap: { tot: 0, sh: 0, ns: 0 }, ad: false, fi: null, opp: 0 }));
+    const advPrev = ADVISOR_LIST, selPrev = slaState.asesor;
+    ADVISOR_LIST = [{ name: 'Alexander Prueba', active: true }, { name: 'Asesor Uno', active: true }]; slaState.asesor = 'ua';
+    const todos = leads('ua').concat(leads('u1'));
+    const h = slaAsesorSection({ rango: ['2026-W48'], users: { ua: 'Alexander Prueba', u1: 'Asesor Uno' }, leads: todos, califCrm: 0 }, todos);
+    ADVISOR_LIST = advPrev; slaState.asesor = selPrev;
+    const d = document.createElement('div'); d.innerHTML = h; const txt = d.innerText || d.textContent;
+    const rub = slaRubrica('2026-11-23', '2026-11-29');
+    const conNa = slaScoreAsesor(leads('ua'), rub, { na: slaNaAsesor('Alexander Prueba') }), sinNa = slaScoreAsesor(leads('u1'), rub, { na: slaNaAsesor('Asesor Uno') });
+    const r = { naCierre: conNa.sub.cierre, otroCierre: sinNa.sub.cierre, globalNa: conNa.global, globalOtro: sinNa.global,
+      empata: !!slaNaAsesor('ALEXÁNDER  prueba').cierre && !slaNaAsesor('Alexandra Prueba').cierre && !slaNaAsesor('').cierre };
+    r.ui = { pastilla: /N\/A\*/.test(h), nota: /N\/A por decisión de Dirección General/.test(txt), detalle: /break up: N\/A\* por decisión de Dirección General \(2 de 3 descalificados/.test(txt),
+      pie: /N\/A\* = por decisión de Dirección General/.test(txt) && /Alexander Prueba en Cierre de ciclo/.test(txt) };
+    // Alexander: sin la sub-nota de cierre su global es el promedio de las otras disponibles; Asesor Uno sí la cuenta
+    r.ok = conNa.sub.cierre === null && conNa.pcts.cierre !== null && sinNa.sub.cierre === 5 && conNa.global !== sinNa.global && r.empata && Object.values(r.ui).every(Boolean);
+    return r;
+  });
+  console.log('[rubrica] excepción N/A de Dirección General', JSON.stringify(na));
+  if (!na.ok) hallazgos.push({ vista: 'rubrica:naAsesor', na });
   // Change Spec v1.1 (Lead Filters, 1-oct-2026): los diez casos de aceptación de la
   // sección 6, con el código real de la página y datos sintéticos de la semana 5–11 oct.
   // El corte de actividad posterior a la descalificación (caso 2) vive en el backend y lo

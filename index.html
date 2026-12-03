@@ -7827,6 +7827,22 @@ const SLA_DIMS = [
   { key:"tareas", label:"Cumplimiento de tareas", thr:[50,70,85,95], prop:true },
   { key:"efec",   label:"Actividad efectiva", thr:[50,70,85,95] },
 ];
+// Excepciones por asesor (Dirección General): una sub-nota que sale N/A para un asesor por
+// decisión de Dirección General, no por falta de dato. Igual que cualquier N/A, no cuenta en
+// su nota global; la pantalla lo marca (N/A*) y conserva sus números para que se vea qué se
+// exceptuó. `nombre` se empata contra el usuario de GHL sin acentos ni mayúsculas: el nombre
+// completo o sus primeras palabras ("Alexander" empata "Alexander …"). Aplica a todo periodo.
+const SLA_NA_ASESOR = [
+  // Break up N/A como el de Fernando Ibarra, que sale N/A por no tener descalificados (3-dic-2026)
+  { nombre:"Alexander", dims:["cierre"], ref:"Dirección General, 3-dic-2026" },
+];
+function slaNaAsesor(nombre){
+  const n = slaNorm(nombre), out = {};
+  if(!n) return out;
+  SLA_NA_ASESOR.forEach(x=>{ const k = slaNorm(x.nombre); if(k && (n===k || n.startsWith(k+" "))) x.dims.forEach(d=>{ out[d] = x.ref; }); });
+  return out;
+}
+const slaNaTxt = (ref)=> `N/A por decisión de Dirección General${ref ? ` (${ref.replace(/^Dirección General,?\s*/,"")})` : ""}: no cuenta en la nota global`;
 // Muestra mínima para emitir nota: con menos de SLA_MIN_N leads se marca y sale del ranking.
 // Era 10 (spec v1.0/v1.2); Dirección General la bajó a 5 el 30-sep-2026: con 5 o más se
 // analiza al asesor. Aplica a todos los periodos.
@@ -7912,8 +7928,10 @@ async function loadRubrica(){
 // porcentaje viaja con sus dos números (cnt) para poder mostrarlos en pantalla.
 // `rub` = los umbrales vigentes del periodo (slaRubrica); sin él, los vigentes hoy.
 // opts.lineaFuera: las fallas de línea salen del denominador de la actividad efectiva.
+// opts.na: { sub-nota: ref } que salen N/A por decisión de Dirección General (slaNaAsesor).
 function slaScoreAsesor(arr, rub, opts){
   rub = rub || slaRubrica();
+  const naDG = (opts && opts.na) || {};
   const cd = arr.filter(l=>!l.sd);          // sin datos de conversación = no se puede juzgar
   const N = cd.length;
   // x·100/N y no x/N·100: con la división al final, un % que cae justo en un umbral sale
@@ -7969,7 +7987,7 @@ function slaScoreAsesor(arr, rub, opts){
   // suficiente", nunca un 1. Los % y sus dos números sí se conservan para la ficha.
   const small = N < SLA_MIN_N;
   const sub = {};
-  SLA_DIMS.forEach(d=>{ sub[d.key] = small ? null : scoreOf(pcts[d.key], rub[d.key].thr); });
+  SLA_DIMS.forEach(d=>{ sub[d.key] = small || naDG[d.key] ? null : scoreOf(pcts[d.key], rub[d.key].thr); });
   // Nota global: promedio simple, mismo peso para las cinco sub-notas disponibles.
   const vals = Object.values(sub).filter(v=>v!=null);
   const global = vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : null;
@@ -7998,7 +8016,7 @@ function slaScoreAsesor(arr, rub, opts){
            tk: { prog: tkProg, enFecha: tkFecha, venc: tkVenc, leidas: tkLeidas },
            fh: { de: fhDe, ok: fhOk },               // fuera de horario atendidos antes de las 11:00 (R-04)
            agend: { con: agCon, de: agBase.length, dias: diasCita },
-           small, bk, desc, lineaN, lineaFuera,
+           small, bk, desc, lineaN, lineaFuera, naDG,
            citas: arr.filter(l=>!l.ad).reduce((a,l)=>a+l.ap.tot,0),
            showed: arr.filter(l=>!l.ad).reduce((a,l)=>a+l.ap.sh,0),
            sinCitas: arr.filter(l=>l.ad).length };
@@ -8193,7 +8211,7 @@ function slaAsesorSection(agg, leadsIn){
   const per = slaPeriodoDe(agg.rango);
   const rub = slaRubrica(per.ini, per.fin);
   const lineaFuera = slaLineaFuera(per);
-  let rows = Object.keys(groups).map(u=>({ u, a:groups[u], c:slaScoreAsesor(groups[u], rub, { lineaFuera }) }));
+  let rows = Object.keys(groups).map(u=>({ u, a:groups[u], c:slaScoreAsesor(groups[u], rub, { lineaFuera, na: slaNaAsesor(agg.users[u]) }) }));
   rows.sort((x,y)=>(y.c.global??-1)-(x.c.global??-1));
   slaNormalizar(rows);
   // Si el roster no empató con ningún usuario de GHL (nombres distintos), avisar en vez
@@ -8219,7 +8237,7 @@ function slaAsesorSection(agg, leadsIn){
     const sel = slaState.asesor===r.u;
     return `<tr class="sla-fila${sel?" sel":""}" data-sla-u="${escAttr(r.u)}" style="cursor:pointer${sel?";background:var(--crema-2)":""}"><td class="name">${escAttr(name(r.u))}${r.c.small?' <span class="tag-sm">N chica</span>':''}</td>
       <td>${r.c.N}</td>
-      ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':pill(r.c.sub[d.key])}</td>`).join("")}
+      ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':r.c.naDG[d.key]?`<span class="sla-pill na" title="${escAttr(slaNaTxt(r.c.naDG[d.key]))}">N/A*</span>`:pill(r.c.sub[d.key])}</td>`).join("")}
       <td>${gl}</td>
       <td>${r.c.q5==null?"—":r.c.q5.toFixed(1)}</td>
       <td>${adjTag(r)}</td></tr>`;
@@ -8249,6 +8267,9 @@ function slaAsesorSection(agg, leadsIn){
         <th title="Percentil de su tasa de oportunidades vs. percentil de la calidad de lead que recibió">Resultado ajustado</th></tr>
       ${tbody || `<tr><td colspan="10" class="lft txt-nota">Sin leads en el rango.</td></tr>`}
     </table></div>`;
+  // Excepciones de Dirección General: cada N/A* dice de quién, en qué sub-nota y desde cuándo.
+  const conNa = rows.filter(r=>!r.c.small && Object.keys(r.c.naDG).length);
+  if(conNa.length) html += `<p class="hint pegada">N/A* = por decisión de Dirección General, no por falta de dato; no cuenta en la nota global: ${conNa.map(r=>`<b>${escAttr(name(r.u))}</b> en ${Object.entries(r.c.naDG).map(([k,ref])=>`${escAttr((SLA_DIMS.find(d=>d.key===k)||{label:k}).label)} (${escAttr(ref)})`).join(", ")}`).join(" · ")}.</p>`;
 
   const fichas = slaState.asesor ? rows.filter(r=>r.u===slaState.asesor) : [];
   if(!slaState.asesor && rows.length){
@@ -8261,7 +8282,7 @@ function slaAsesorSection(agg, leadsIn){
       const v=c.sub[d.key], pc=c.pcts[d.key], nd=c.cnt ? c.cnt[d.key] : null;
       // Cada porcentaje muestra los dos números de los que sale (spec A1), a un decimal
       // (spec v1.2): 39.9% redondeado a 40% junto a un 2 parecería un error de cálculo.
-      const nota = c.small ? `<span class="tag-sm">sin muestra suficiente</span>` : v==null ? "N/A" : v;
+      const nota = c.small ? `<span class="tag-sm">sin muestra suficiente</span>` : c.naDG[d.key] ? `N/A* <span class="tag-sm">${escAttr(slaNaTxt(c.naDG[d.key]))}</span>` : v==null ? "N/A" : v;
       return `<div class="sla-bar"><span class="sb-lbl" title="Umbrales ${escAttr(slaThrTxt(rub[d.key].thr))} (≥ para 2 · 3 · 4 · 5)">${escAttr(d.label)}</span>
         <span class="sb-track"><i style="width:${v==null?0:v/5*100}%;background:${col(v)}"></i></span>
         <span class="sb-val">${nota}${pc==null?"":` · ${pct1(pc)}`}${nd?` <span style="color:var(--neutro)">(${nd[0]} de ${nd[1]})</span>`:""}${notaCambio(d.key)}</span></div>`;
@@ -8275,7 +8296,7 @@ function slaAsesorSection(agg, leadsIn){
       </div>
       <div class="lq-sub" style="margin-bottom:10px">N = ${c.N} leads · oportunidades creadas: ${c.opp} · leads con oportunidad: ${c.leadsConOpp} de ${c.leadsTot} (${Math.round(c.oppRate)}%) · ${(()=>{ if(!(agg.citasP && agg.citasP.ok)) return `citas: ${c.showed}/${c.citas} asistidas (leads del rango) · `;
         const R = slaCitasRes(agg.citasP.rows.filter(x=>x.u===r.u));
-        return `citas del periodo: ${R.tot}${R.den?` · show ${Math.round(R.as*100/R.den)}% (${R.as} de ${R.den})`:""}${R.sinreg?` · ${R.sinreg} sin registrar asistencia`:""} · `; })()}agendamiento: ${c.agend.de?`${c.agend.con} de ${c.agend.de} con contacto o cita (${Math.round(c.agend.con/c.agend.de*100)}%)`:"—"} · índice de calidad: ${c.q5==null?"— (sin leads calificados en el CRM)":c.q5.toFixed(1)+"/5"} · break up: ${c.desc?`${c.bk} de ${c.desc} descalificados`:"N/A (sin descalificados)"} · tareas: ${c.tk.leidas?`${c.tk.prog} programadas · ${c.tk.enFecha} en fecha · ${c.tk.venc} vencidas abiertas`:"sin datos de tareas"}</div>
+        return `citas del periodo: ${R.tot}${R.den?` · show ${Math.round(R.as*100/R.den)}% (${R.as} de ${R.den})`:""}${R.sinreg?` · ${R.sinreg} sin registrar asistencia`:""} · `; })()}agendamiento: ${c.agend.de?`${c.agend.con} de ${c.agend.de} con contacto o cita (${Math.round(c.agend.con/c.agend.de*100)}%)`:"—"} · índice de calidad: ${c.q5==null?"— (sin leads calificados en el CRM)":c.q5.toFixed(1)+"/5"} · break up: ${c.naDG.cierre?`N/A* por decisión de Dirección General${c.desc?` (${c.bk} de ${c.desc} descalificados con la escalera completa)`:""}`:c.desc?`${c.bk} de ${c.desc} descalificados`:"N/A (sin descalificados)"} · tareas: ${c.tk.leidas?`${c.tk.prog} programadas · ${c.tk.enFecha} en fecha · ${c.tk.venc} vencidas abiertas`:"sin datos de tareas"}</div>
       ${v11 ? `<div class="lq-sub" style="margin:-4px 0 10px"><b>Fuera de horario atendidos antes de las 11:00:</b> ${c.fh.de ? `${c.fh.ok} de ${c.fh.de} (${(c.fh.ok*100/c.fh.de).toFixed(1)}%)` : "ninguno en el rango"}</div>` : ""}
       ${(()=>{ const T = slaTelefonia(r.a.filter(l=>!l.sd)); return T.leads ? `<div class="lq-sub" style="margin:-4px 0 10px"><b>Llamadas:</b> ${T.n} intentos (${T.h24} en las primeras 24 h) · ${(T.n/T.leads).toFixed(1)} por lead · sin marcar: ${T.sinMarcar} de ${T.leads} leads · conectadas ${T.ok} · sin respuesta ${T.na} · <b>falla de línea ${T.li}</b>${T.soloLinea?` (${T.soloLinea} lead${T.soloLinea===1?"":"s"} donde la línea falló en todos los intentos)`:""}</div>` : ""; })()}
       ${bars}
