@@ -500,6 +500,9 @@ Canales como datos · dimensiones flexibles (asesor / ciudad) · metas o convers
   .lt-btn.active{ background:var(--olivo); border-color:var(--olivo); color:#fff; }
   .lq-dot{ display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; vertical-align:middle; flex:none; }
   /* ---- Rúbrica de desempeño del asesor ---- */
+  /* Ranking de Desempeño: sin scroll horizontal en una laptop (dic-2026) */
+  table.cons.sla-rank th, table.cons.sla-rank td{ padding-left:6px; padding-right:6px; }
+  table.cons.sla-rank td.name.sla-fuera-nom{ white-space:normal; }
   .sla-pill{ display:inline-block; min-width:28px; padding:3px 9px; border-radius:var(--r-pill); font-weight:700; color:#fff; font-size:var(--fs-s); }
   .sla-pill.s5{ background:var(--verde-prof); } .sla-pill.s4{ background:#5aa08f; }
   .sla-pill.s3{ background:var(--cobre-tx); } .sla-pill.s2{ background:#a95d24; }
@@ -8231,20 +8234,20 @@ function slaAsesorSection(agg, leadsIn){
   const tbody = rows.map(r=>{
     // Con menos de SLA_MIN_N leads NO se emite nota (regla de la spec): "sin muestra
     // suficiente", nunca un 1.0 Crítico que persiga a alguien en una evaluación.
-    const gl = r.c.small ? `<span class="tag-sm">sin muestra suficiente</span>`
+    const gl = r.c.small ? `<span class="tag-sm" style="white-space:normal;max-width:110px;text-align:center">sin muestra suficiente</span>`
       : r.c.global==null ? "—"
       : `<b>${r.c.global.toFixed(1)}</b><div class="lq-sub">${SCORELAB[Math.round(r.c.global)]}</div>`;
     const sel = slaState.asesor===r.u;
     return `<tr class="sla-fila${sel?" sel":""}" data-sla-u="${escAttr(r.u)}" style="cursor:pointer${sel?";background:var(--crema-2)":""}"><td class="name">${escAttr(name(r.u))}${r.c.small?' <span class="tag-sm">N chica</span>':''}</td>
-      <td>${r.c.N}</td>
-      ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':r.c.naDG[d.key]?`<span class="sla-pill na" title="${escAttr(slaNaTxt(r.c.naDG[d.key]))}">N/A*</span>`:pill(r.c.sub[d.key])}</td>`).join("")}
       <td>${gl}</td>
       <td>${r.c.q5==null?"—":r.c.q5.toFixed(1)}</td>
-      <td>${adjTag(r)}</td></tr>`;
+      <td>${adjTag(r)}</td>
+      <td>${r.c.N}</td>
+      ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':r.c.naDG[d.key]?`<span class="sla-pill na" title="${escAttr(slaNaTxt(r.c.naDG[d.key]))}">N/A*</span>`:pill(r.c.sub[d.key])}</td>`).join("")}</tr>`;
   }).join("")
   // Todo dueño fuera del roster, en UNA línea: volumen a corregir, jamás calificado.
-  + (fuera.length ? `<tr style="background:var(--crema)"><td class="name">Fuera del equipo de ventas <span class="lq-sub">(${[...new Set(fuera.map(l=>name(l.u)))].slice(0,6).map(escAttr).join(", ")})</span></td>
-      <td><b>${fuera.length}</b></td><td colspan="${SLA_DIMS.length+3}" class="lft txt-nota">No se califica. Son leads asignados a alguien que no vende: volumen a corregir reasignándolos a un asesor del roster.${enRescate?` Incluye <b>${enRescate}</b> descalificación${enRescate===1?"":"es"} revertida${enRescate===1?"":"s"}, hoy en Rescate: lo que su asesor original hizo antes de descalificarla${enRescate===1?"":"s"} cuenta en su nota.`:""}</td></tr>` : "");
+  + (fuera.length ? `<tr style="background:var(--crema)"><td class="name sla-fuera-nom">Fuera del equipo de ventas</td>
+      <td colspan="3" class="lft txt-nota">No se califica</td><td><b>${fuera.length}</b></td><td colspan="${SLA_DIMS.length}" class="lft txt-nota" style="white-space:normal">Leads asignados a alguien que no vende (${[...new Set(fuera.map(l=>name(l.u)))].slice(0,6).map(escAttr).join(", ")}): volumen a corregir reasignándolos a un asesor del roster.${enRescate?` Incluye <b>${enRescate}</b> descalificación${enRescate===1?"":"es"} revertida${enRescate===1?"":"s"}, hoy en Rescate: lo que su asesor original hizo antes de descalificarla${enRescate===1?"":"s"} cuenta en su nota.`:""}</td></tr>` : "");
 
   // Selector de asesor: abre en todo el equipo (así se ve quién se está quedando
   // atrás) y al elegir a uno se despliega su ficha debajo de la tabla.
@@ -8260,11 +8263,11 @@ function slaAsesorSection(agg, leadsIn){
   let html = `<h3 class="h-sec">Desempeño del asesor</h3>
     <p class="hint" style="margin-top:0">Cinco sub-notas independientes en escala 1-5, calculadas del feed real del CRM. Solo cuentan las <b>acciones manuales del asesor</b>: llamadas suyas, WhatsApp que escribió, y SMS o email escritos a mano. Se excluyen workflows, campañas, envíos masivos y lo que entra por un proveedor externo vía API. La nota global es el promedio de las sub-notas disponibles y nunca se muestra sola; una sub-nota sin dato queda N/A y no la baja.</p>
     ${selHtml}
-    <div class="table-scroll" style="margin-bottom:8px"><table class="cons">
-      <tr><th class="lft">Asesor</th><th>N</th>
-        ${SLA_DIMS.map(d=>`<th title="${escAttr(d.label)} · umbrales ${escAttr(slaThrTxt(rub[d.key].thr))} (≥ para 2 · 3 · 4 · 5)">${escAttr(d.label.split(" ")[0])}${rub[d.key].cambio?`<br>${notaCambio(d.key)}`:""}</th>`).join("")}
-        <th>Nota global</th><th title="Escala 1-5: 1 + 4×[(SQL Selvadentro×4 + SQL×3 + MQL×2 + CQL×1) ÷ (4 × total calificado)], con la calificación por reglas de Calidad de Leads (la etapa del pipeline manda). En blanco = ningún lead con señal para calificar.">Índice calidad (1-5)</th>
-        <th title="Percentil de su tasa de oportunidades vs. percentil de la calidad de lead que recibió">Resultado ajustado</th></tr>
+    <div class="table-scroll" style="margin-bottom:8px"><table class="cons sla-rank">
+      <tr><th class="lft">Asesor</th>
+        <th>Nota<br>global</th><th title="Escala 1-5: 1 + 4×[(SQL Selvadentro×4 + SQL×3 + MQL×2 + CQL×1) ÷ (4 × total calificado)], con la calificación por reglas de Calidad de Leads (la etapa del pipeline manda). En blanco = ningún lead con señal para calificar.">Índice calidad<br>(1-5)</th>
+        <th title="Percentil de su tasa de oportunidades vs. percentil de la calidad de lead que recibió">Resultado<br>ajustado</th><th>N</th>
+        ${SLA_DIMS.map(d=>`<th title="${escAttr(d.label)} · umbrales ${escAttr(slaThrTxt(rub[d.key].thr))} (≥ para 2 · 3 · 4 · 5)">${escAttr(d.label.split(" ")[0])}${rub[d.key].cambio?`<br>${notaCambio(d.key)}`:""}</th>`).join("")}</tr>
       ${tbody || `<tr><td colspan="10" class="lft txt-nota">Sin leads en el rango.</td></tr>`}
     </table></div>`;
   // Excepciones de Dirección General: cada N/A* dice de quién, en qué sub-nota y desde cuándo.
@@ -8305,7 +8308,7 @@ function slaAsesorSection(agg, leadsIn){
         ${rev.map(x=>`<tr><td class="lft celda-fuerte">${escAttr(x.n)}</td><td class="lft">${escAttr(x.causa||"(sin causa)")}</td><td class="lft">${escAttr(x.evid||"(sin evidencia)")}</td><td class="lft">${x.fecha?fmtDate(new Date(x.fecha-LQ_TZ_MS)):"—"}</td></tr>`).join("")}</table></div></details>` : ""}
       <div style="font-size:var(--fs-s);font-weight:600;color:var(--neutro);margin:12px 0 4px">Distribución de velocidad de primer contacto</div>
       <div class="lq-qbar">${dist.map(([k,,cl])=>`<span style="width:${c.pcts[k]||0}%;background:${cl}"></span>`).join("")}</div>
-      <div class="lq-legend-dots">${dist.map(([k,lbl,cl])=>`<span><i style="background:${cl};display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px"></i>${lbl} ${pct1(c.pcts[k])}</span>`).join("")}</div>
+      <div class="lq-legend-dots" style="margin:8px 0 4px;flex-wrap:wrap;row-gap:4px">${dist.map(([k,lbl,cl])=>`<span><i style="background:${cl};display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px"></i>${lbl} ${pct1(c.pcts[k])}</span>`).join("")}</div>
     </div>`;
   }).join("");
 

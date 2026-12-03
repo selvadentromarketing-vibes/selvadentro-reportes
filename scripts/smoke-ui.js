@@ -1279,7 +1279,7 @@ const PORT = process.env.PORT || 8765;
     r.nota = ((vista.querySelector('.sla-fuera-eq') || {}).innerText || '').replace(/\s+/g, ' ').trim();
     r.leadsKpi = ([...vista.querySelectorAll('.crm-kpi')].find(k => /Leads en el rango/i.test(k.innerText)) || { innerText: '' }).innerText.split('\n')[0].trim();
     r.sinOlimpia = !/Lead o1/.test(txt) && !/Lead rc1/.test(txt);
-    r.fueraLinea = /Fuera del equipo de ventas \(Olimpia Sulvaran\) 1/.test(txt);
+    r.fueraLinea = /Fuera del equipo de ventas No se califica 1 Leads asignados a alguien que no vende \(Olimpia Sulvaran\)/.test(txt);
     ADVISOR_LIST = advPrev; slaState.agg = aggPrev; slaState.asesor = selPrev; slaState.camp = campPrev;
     r.ok = r.ids === 'a1,dm1,o1,as1' && r.recl === 1 && r.nv === '010' && r.asig === '3 min · cumple' && r.p80 === '101' && r.vel === '2 de 2'
       && r.nota === 'No cuentan en este reporte: 1 lead de dueños fuera de la lista de Asesores (Olimpia Sulvaran 1) y 1 de reclutamiento (candidatos a asesor, etiqueta "reclutamiento…" o "candidato-asesor", o fuente "reclutamiento-asesores"). Solo se mide lo que ya está en manos de un asesor activo.'

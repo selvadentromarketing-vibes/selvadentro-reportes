@@ -1113,6 +1113,11 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     primeras palabras), y aplica a todo periodo. Hoy: **Alexander** en cierre de ciclo
     (break up), para dejarlo como Fernando Ibarra, que sale N/A por no tener
     descalificados. Quitar o agregar una excepción es editar esa lista (requiere deploy).
+  - **Tabla del ranking** (dic-2026): Asesor · Nota global · Índice de calidad · Resultado
+    ajustado · N · las cinco sub-notas, para que la nota quede junto al nombre y la tabla
+    quepa sin scroll horizontal (probado a 1024 px). La fila "Fuera del equipo de ventas"
+    lleva los dueños en su nota, que se parte en renglones, y no en la columna Asesor (la
+    estiraba y dejaba un hueco entre el nombre y N).
   - **Umbrales con fecha de vigencia** (Change Spec v1.2 de Dirección General,
     25-sep-2026). Velocidad de primer contacto pasa de 10·20·30·45 (la recalibración de
     la spec v1.0 al cambiar la ventana a 5 min, rechazada por laxa) a **20·40·60·80**,
