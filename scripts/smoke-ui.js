@@ -493,6 +493,33 @@ const PORT = process.env.PORT || 8765;
   });
   console.log('[desempeño] resultado ajustado e índice', JSON.stringify(aj));
   if (!aj.ok) hallazgos.push({ vista: 'desempeno:ajustado', aj });
+  // OPP real en cualquier pipeline con la regla de Calidad de Leads (4-dic-2026): los leads de
+  // Seminarios de inversión con nombres de etapa propios también cuentan.
+  VISTA = 'desempeno:oppSeminario';
+  const os = await page.evaluate(() => {
+    const Z = (local) => Date.parse(local + '-05:00'), iso = (t) => new Date(t).toISOString();
+    const users = { u1: 'Alexander Urrutia' };
+    const pipes = [
+      { id: 'pv', name: 'Seguimiento de ventas', stages: [{ id: 'v1', name: 'Contacto establecido' }, { id: 'v2', name: 'Cotización enviada' }, { id: 'v3', name: 'Seguimiento de OPP' }, { id: 'v4', name: 'Carta oferta' }, { id: 'v5', name: 'Rescate' }] },
+      { id: 'ps', name: 'Seminarios de inversión', stages: [{ id: 's1', name: 'Registrado' }, { id: 's2', name: 'Asistió al seminario' }, { id: 's3', name: 'OPP seminario' }, { id: 's4', name: 'Apartado' }, { id: 's5', name: 'Largo plazo' }] },
+    ];
+    const contactos = [], sweeps = {}, opps = [];
+    const lead = (id, p, st) => {
+      contactos.push({ id, n: 'Lead ' + id, c: iso(Z('2026-10-05T10:00:00')), src: 'facebook', u: 'u1', tags: [], attr: {}, cf: {} });
+      sweeps[id] = { foM: null, fi: null, fe: null, days: [], calls: 0, chans: [], deliv: { sent: 0, delivered: 0, read: 0, failed: 0 }, ap: { tot: 0, sh: 0, ns: 0, fut: 0 }, tk: { prog: 0, enFecha: 0, venc: 0 } };
+      opps.push({ id: 'o-' + id, ct: id, u: 'u1', st: 'open', c: iso(Z('2026-10-05T10:00:00')), p, s: st, sc: '', cf: {} });
+    };
+    lead('semOpp', 'ps', 's3'); lead('semApart', 'ps', 's4'); lead('semAsis', 'ps', 's2'); lead('semLargo', 'ps', 's5');
+    lead('venCot', 'pv', 'v2'); lead('venOpp', 'pv', 'v4'); lead('venRes', 'pv', 'v5');
+    const agg = buildSlaAgg(['2026-W41'], contactos, sweeps, opps, users, [], pipes, { oppFields: [], oppFieldsOk: true, ncState: {}, tagged: [], taggedOk: true, now: Z('2026-10-12T12:00:00') });
+    const o = {}; agg.leads.forEach((l) => { o[l.id] = l.o; });
+    const c = slaScoreAsesor(agg.leads.filter((l) => l.u === 'u1'), slaRubrica('2026-10-05', '2026-10-11'), {});
+    const r = { o, leadsConOpp: c.leadsConOpp, de: c.leadsTot };
+    r.ok = o.semOpp === 1 && o.semApart === 1 && o.semAsis === 0 && o.semLargo === 0 && o.venCot === 0 && o.venOpp === 1 && o.venRes === 0 && c.leadsConOpp === 3 && c.leadsTot === 7;
+    return r;
+  });
+  console.log('[desempeño] OPP real en Seminarios de inversión', JSON.stringify(os));
+  if (!os.ok) hallazgos.push({ vista: 'desempeno:oppSeminario', os });
   if (!rs.ok) hallazgos.push({ vista: 'desempeno:rangoSelectores', rs });
   // Change Spec v1.1 (Lead Filters, 1-oct-2026): los diez casos de aceptación de la
   // sección 6, con el código real de la página y datos sintéticos de la semana 5–11 oct.

@@ -8188,7 +8188,7 @@ const SLA_INDICE_AYUDA = "Índice de calidad de lead (1 a 5): qué tan buenos fu
   + "Se promedian y se pasan a escala 1 a 5: 1 = todos descalificados, 5 = todos SQL Selvadentro. Los leads nuevos sin señal no cuentan. "
   + "Ojo: la clasificación toma en cuenta la etapa del pipeline, las citas y si el lead respondió, así que también refleja parte del trabajo del asesor. "
   + "Pasa el mouse sobre el número de cada asesor para ver de qué leads sale.";
-const SLA_AJUSTADO_AYUDA = "Resultado ajustado: compara, entre los asesores del equipo, su lugar en tasa de OPP real (leads que llegaron a Seguimiento de OPP, Carta oferta, Apartado o WON) contra su lugar en calidad de los leads que recibió. "
+const SLA_AJUSTADO_AYUDA = "Resultado ajustado: compara, entre los asesores del equipo, su lugar en tasa de OPP real (leads que hoy están en una etapa de OPP de su pipeline, ventas o seminario) contra su lugar en calidad de los leads que recibió. "
   + "Supera = más oportunidades de las que su calidad de leads hacía esperar · En línea = lo esperado · Debajo = menos. "
   + "No compara la nota global contra el índice de calidad. — = no hay con qué comparar (por ejemplo, todos tienen la misma tasa).";
 function slaIndiceTxt(c, nom){
@@ -8486,7 +8486,7 @@ function slaAsesorSection(agg, leadsIn){
         ${c.small?'<span class="tag-sm">muestra pequeña — interpretar con cautela</span>':''}
         <span style="margin-left:auto;font-size:var(--fs-s);color:var(--neutro)">${v11?`<span class="${rev.length?"tag-dn":"tag-sm"}" title="Leads que descalificó y que el CRM marcó como descalificacion injustificada (24 h en Descalificado sin causa o evidencia), por fecha de descalificación. No es una sexta sub-nota.">Descalificaciones revertidas: ${rev.length}</span> · `:""}Nota global ${c.small?`<span class="tag-sm">sin muestra suficiente</span>`:`<b style="font-size:var(--fs-xl);color:var(--verde-prof)">${c.global==null?"—":c.global.toFixed(1)}</b>/5`}</span>
       </div>
-      <div class="lq-sub" style="margin-bottom:10px">N = ${c.N} leads · <span class="sla-ayuda" style="cursor:help;text-decoration:underline dotted" title="Leads del rango que hoy están en Seguimiento de OPP, Carta oferta, Apartado o WON">en OPP real: ${c.leadsConOpp} de ${c.leadsTot} (${Math.round(c.oppRate)}%)</span> · ${(()=>{ if(!(agg.citasP && agg.citasP.ok)) return `citas: ${c.showed}/${c.citas} asistidas (leads del rango) · `;
+      <div class="lq-sub" style="margin-bottom:10px">N = ${c.N} leads · <span class="sla-ayuda" style="cursor:help;text-decoration:underline dotted" title="Leads del rango que hoy están en una etapa de OPP de su pipeline (ventas: Seguimiento de OPP, Carta oferta, Apartado o WON; Seminarios de inversión: las suyas), con la misma regla de Calidad de Leads">en OPP real: ${c.leadsConOpp} de ${c.leadsTot} (${Math.round(c.oppRate)}%)</span> · ${(()=>{ if(!(agg.citasP && agg.citasP.ok)) return `citas: ${c.showed}/${c.citas} asistidas (leads del rango) · `;
         const R = slaCitasRes(agg.citasP.rows.filter(x=>x.u===r.u));
         return `citas del periodo: ${R.tot}${R.den?` · show ${Math.round(R.as*100/R.den)}% (${R.as} de ${R.den})`:""}${R.sinreg?` · ${R.sinreg} sin registrar asistencia`:""} · `; })()}agendamiento: ${c.agend.de?`${c.agend.con} de ${c.agend.de} con contacto o cita (${Math.round(c.agend.con/c.agend.de*100)}%)`:"—"} · índice de calidad: ${c.q5==null?"— (sin leads calificados en el CRM)":c.q5.toFixed(1)+"/5"} · break up: ${c.naDG.cierre?"N/A":c.desc?`${c.bk} de ${c.desc} descalificados`:"N/A (sin descalificados)"} · tareas: ${slaTareasTxt(c.tk, agg.tareas)}</div>
       ${v11 ? `<div class="lq-sub" style="margin:-4px 0 10px"><b>Fuera de horario atendidos antes de las 11:00:</b> ${c.fh.de ? `${c.fh.ok} de ${c.fh.de} (${(c.fh.ok*100/c.fh.de).toFixed(1)}%)` : "ninguno en el rango"}</div>` : ""}
@@ -8520,7 +8520,7 @@ function slaAsesorSection(agg, leadsIn){
     <br>Los umbrales tienen fecha de vigencia y se consultan en <b>Metas → Rúbrica de desempeño</b>: un periodo se califica con los vigentes en su último día, y el reporte nunca los cambia por su cuenta.
     <br>Escala: 5 Excelente · 4 Bueno · 3 Adecuado · 2 Necesita mejorar · 1 Crítico. La nota global es el promedio simple de las sub-notas, todas con el mismo peso. Con menos de ${SLA_MIN_N} leads no se emite nota: "sin muestra suficiente".
     <br><b>Índice de calidad (1-5)</b> = 1 + 4 × [(SQL Selvadentro×4 + SQL×3 + MQL×2 + CQL×1) ÷ (4 × total calificado)], con la <b>calificación por reglas</b> de Calidad de Leads (etapa del pipeline, oportunidades, citas, respuesta, formulario; la etapa manda). Antes se leía el campo manual "Calificación del lead" del CRM, que el equipo dejó de llenar desde la semana 33 de 2026 (hoy lo traen ${agg.califCrm||0} de ${(agg.leads||[]).length} leads del rango), y el índice salía en blanco para todos. Los leads nuevos sin ninguna señal no entran. En blanco = el asesor no tiene leads con señal.
-    <br><b>Resultado ajustado</b> compara el percentil de la tasa de OPP real del asesor (sus leads que hoy están en Seguimiento de OPP, Carta oferta, Apartado o WON ÷ sus leads) contra el percentil de la calidad de lead que recibió, entre asesores comparables: separa el mérito del proceso de la suerte en la asignación. En una evaluación, la conversación empieza aquí.
+    <br><b>Resultado ajustado</b> compara el percentil de la tasa de OPP real del asesor (sus leads que hoy están en una etapa de OPP de su pipeline —ventas o Seminarios de inversión, con la regla de Calidad de Leads— ÷ sus leads) contra el percentil de la calidad de lead que recibió, entre asesores comparables: separa el mérito del proceso de la suerte en la asignación. En una evaluación, la conversación empieza aquí.
     ${v11 ? `<br><b>Causa de descalificación</b> (spec v1.1): separa la mala calidad de lead (inválidos, fuera de la nota) de la mala gestión (lead real descartado o descalificación revertida).` : `<br><b>Pendiente:</b> la causa de descalificación necesita el campo de motivo (spec B2-8) para distinguir mala calidad de mala gestión.`}</div>`;
   return html;
 }
@@ -8564,6 +8564,14 @@ function buildSlaAgg(rango, contactsArr, sweepMap, oppsArr, usersMap, fieldsArr,
   // Catálogo de pipelines/etapas, literal del CRM (spec B1/D1/E1)
   const pipeName = {}, stageName = {}, stageOfPipe = {};
   (pipesArr||[]).forEach(p=>{ pipeName[p.id]=p.name||""; (p.stages||[]).forEach(s=>{ stageName[s.id]=s.name||""; stageOfPipe[s.id]=p.name||""; }); });
+  // OPP real por pipeline, con la misma regla de Calidad de Leads (lqOppThresholds): en cada
+  // pipeline, la primera etapa de OPP y las vivas que siguen. Hasta el 4-dic-2026 se buscaban los
+  // nombres exactos del pipeline de ventas (SLA_ETAPAS_OPP) y los leads del pipeline de
+  // Seminarios de inversión (Alexander, Fernando) nunca contaban como OPP real.
+  const etapasLq = {};
+  (pipesArr||[]).forEach(p=>(p.stages||[]).forEach((s,i)=>{ if(s.id) etapasLq[s.id] = { p:p.name||"", s:s.name||"", i:s.position ?? i }; }));
+  const oppTh = lqOppThresholds(etapasLq);
+  const esEtapaOpp = (sid)=> lqIsOppStage(sid, etapasLq, oppTh);
   // Pipeline/etapa actual por contacto: la oportunidad movida más recientemente,
   // y el conjunto de pipelines donde el contacto tiene oportunidades (para el alcance).
   const ctPipe = {};
@@ -8759,7 +8767,7 @@ function buildSlaAgg(rango, contactsArr, sweepMap, oppsArr, usersMap, fieldsArr,
     const wc = lqWeekOf(o.c), ww = o.st==="won" ? lqWeekOf(o.stc) : null;
     const u = o.u || "";
     const b = byRepOpp[u] = byRepOpp[u] || {opp:0, reg:0, won:0, wv:0};
-    if(wc && rangoSet.has(wc)){ b.reg++; if(SLA_ETAPAS_OPP.has(stageName[o.s]||"")) b.opp++; }
+    if(wc && rangoSet.has(wc)){ b.reg++; if(esEtapaOpp(o.s)) b.opp++; }
     if(ww && rangoSet.has(ww)){ b.won++; b.wv += (o.v||0); }
   }
   Object.keys(byRepOpp).forEach(u=>{ const b=byRepOpp[u]; if(!b.opp && !b.reg && !b.won) delete byRepOpp[u]; });
@@ -8777,7 +8785,7 @@ function buildSlaAgg(rango, contactsArr, sweepMap, oppsArr, usersMap, fieldsArr,
     // Evidencia del pipeline para calificar al lead, sin importar la semana de la
     // oportunidad: registros (pr), OPP reales (o: las cuatro etapas), ventas (w) y valor.
     l.pr++;
-    if(SLA_ETAPAS_OPP.has(stageName[o.s]||"")) l.o++;
+    if(esEtapaOpp(o.s)) l.o++;
     if(o.st==="won"){ l.w++; l.wv += (o.v||0); }
     l.ov = Math.max(l.ov, o.v||0);
     l.ost = l.ost==="won" || o.st==="won" ? "won" : (o.st==="open" || l.ost==="open") ? "open" : (o.st||l.ost);
