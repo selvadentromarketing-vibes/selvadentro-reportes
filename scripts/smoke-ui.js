@@ -462,6 +462,36 @@ const PORT = process.env.PORT || 8765;
   });
   console.log('[desempeño] solo el asesor elegido', JSON.stringify(se));
   if (!se.ok) hallazgos.push({ vista: 'desempeno:soloElegido', se });
+  // Resultado ajustado con empates e índice de calidad con explicación al pasar el mouse (4-dic-2026)
+  VISTA = 'desempeno:ajustado';
+  const aj = await page.evaluate(() => {
+    const fila = (u, opp, q) => ({ u, c: { small: false, qIndex: q, qTot: 10, oppRate: opp } });
+    const adj = (rs) => slaNormalizar(rs).map((r) => r.adj).join();
+    const r = {
+      todos100: adj([fila('a', 100, 45), fila('f', 100, 48), fila('t', 100, 40)]),
+      empate: adj([fila('a', 50, 10), fila('f', 50, 20), fila('t', 100, 30)]),
+      normal: adj([fila('a', 90, 10), fila('f', 50, 20), fila('t', 30, 30)]),
+    };
+    const leads = (u) => Array.from({ length: 6 }, (_, i) => ({ id: u + i, u, sd: false, bucket: 'b5', d10: 0, lv: i < 2 ? 'sqls' : i < 4 ? 'mql' : 'desc', breakup: false, ap: { tot: 0, sh: 0, ns: 0 }, ad: false, fi: null, opp: 1 }));
+    const advPrev = ADVISOR_LIST, selPrev = slaState.asesor;
+    ADVISOR_LIST = [{ name: 'Alexander Prueba', active: true }, { name: 'Asesor Uno', active: true }]; slaState.asesor = '';
+    const todos = leads('ua').concat(leads('u1'));
+    const d = document.createElement('div');
+    d.innerHTML = slaAsesorSection({ rango: ['2026-W48'], users: { ua: 'Alexander Prueba', u1: 'Asesor Uno' }, leads: todos, califCrm: 0 }, todos);
+    ADVISOR_LIST = advPrev; slaState.asesor = selPrev;
+    const ths = [...d.querySelectorAll('table.sla-rank th')];
+    const thQ = ths.find((t) => /Índice calidad/.test(t.textContent)), thA = ths.find((t) => /Resultado/.test(t.textContent));
+    const celda = d.querySelector('tr.sla-fila td.sla-ayuda');
+    const guion = d.querySelector('tr.sla-fila span.sla-ayuda');
+    r.ui = { thQ: !!thQ && /SQL Selvadentro 4, SQL 3, MQL 2, CQL 1, descalificado 0/.test(thQ.title),
+      thA: !!thA && /No compara la nota global/.test(thA.title),
+      celda: !!celda && /de 6 leads con señal para calificar: 2 SQL Selvadentro \(4 pts\) · 0 SQL \(3\) · 2 MQL \(2\) · 0 CQL \(1\) · 2 descalificados \(0\)\./.test(celda.title),
+      guion: !!guion && /misma tasa de leads con oportunidad \(100%\)/.test(guion.title) };
+    r.ok = r.todos100 === 'igual,igual,igual' && r.empate === 'up,down,mid' && r.normal === 'up,mid,down' && Object.values(r.ui).every(Boolean);
+    return r;
+  });
+  console.log('[desempeño] resultado ajustado e índice', JSON.stringify(aj));
+  if (!aj.ok) hallazgos.push({ vista: 'desempeno:ajustado', aj });
   if (!rs.ok) hallazgos.push({ vista: 'desempeno:rangoSelectores', rs });
   // Change Spec v1.1 (Lead Filters, 1-oct-2026): los diez casos de aceptación de la
   // sección 6, con el código real de la página y datos sintéticos de la semana 5–11 oct.

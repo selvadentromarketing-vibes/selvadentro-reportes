@@ -504,6 +504,7 @@ Canales como datos · dimensiones flexibles (asesor / ciudad) · metas o convers
   /* Ranking de Desempeño: sin scroll horizontal en una laptop (dic-2026) */
   table.cons.sla-rank th, table.cons.sla-rank td{ padding-left:6px; padding-right:6px; }
   table.cons.sla-rank td.name.sla-fuera-nom{ white-space:normal; }
+  table.cons.sla-rank .sla-ayuda{ cursor:help; } table.cons.sla-rank th.sla-ayuda{ text-decoration:underline dotted; text-underline-offset:3px; }
   .sla-pill{ display:inline-block; min-width:28px; padding:3px 9px; border-radius:var(--r-pill); font-weight:700; color:#fff; font-size:var(--fs-s); }
   .sla-pill.s5{ background:var(--verde-prof); } .sla-pill.s4{ background:#5aa08f; }
   .sla-pill.s3{ background:var(--cobre-tx); } .sla-pill.s2{ background:#a95d24; }
@@ -8180,16 +8181,38 @@ function slaScoreAsesor(arr, rub, opts){
            sinCitas: arr.filter(l=>l.ad).length };
 }
 
+// Índice de calidad de lead (1-5): explicación al pasar el mouse (4-dic-2026).
+const SLA_INDICE_AYUDA = "Índice de calidad de lead (1 a 5): qué tan buenos fueron los leads que le tocaron al asesor en el rango. "
+  + "Cada lead se clasifica con las reglas de Calidad de Leads y vale puntos: SQL Selvadentro 4, SQL 3, MQL 2, CQL 1, descalificado 0. "
+  + "Se promedian y se pasan a escala 1 a 5: 1 = todos descalificados, 5 = todos SQL Selvadentro. Los leads nuevos sin señal no cuentan. "
+  + "Ojo: la clasificación toma en cuenta la etapa del pipeline, las citas y si el lead respondió, así que también refleja parte del trabajo del asesor. "
+  + "Pasa el mouse sobre el número de cada asesor para ver de qué leads sale.";
+const SLA_AJUSTADO_AYUDA = "Resultado ajustado: compara, entre los asesores del equipo, su lugar en tasa de leads con oportunidad contra su lugar en calidad de los leads que recibió. "
+  + "Supera = más oportunidades de las que su calidad de leads hacía esperar · En línea = lo esperado · Debajo = menos. "
+  + "No compara la nota global contra el índice de calidad. — = no hay con qué comparar (por ejemplo, todos tienen la misma tasa).";
+function slaIndiceTxt(c, nom){
+  const q = c.q || {}, n = (k)=> q[k]||0;
+  return `${nom}: ${c.q5==null?"—":c.q5.toFixed(1)} de 5, de ${c.qTot} lead${c.qTot===1?"":"s"} con señal para calificar: `
+    + `${n("sqls")} SQL Selvadentro (4 pts) · ${n("sql")} SQL (3) · ${n("mql")} MQL (2) · ${n("cql")} CQL (1) · ${n("desc")} descalificados (0).`
+    + (c.N > c.qTot ? ` Otros ${c.N - c.qTot} leads no cuentan (nuevos o sin calificar).` : "");
+}
 // Resultado ajustado por calidad: compara el percentil de la tasa de oportunidades
 // contra el percentil del índice de calidad, entre asesores comparables.
+// Empates (4-dic-2026): un valor repetido toma el percentil promedio de sus posiciones. Antes
+// tomaba el de la primera: como GHL crea una oportunidad por cada lead, todos tenían 100% de
+// leads con oportunidad, empataban en el percentil 0 y el que recibió mejores leads salía
+// "Debajo" sin haber hecho nada distinto. Si la tasa no varía entre asesores no hay con qué
+// comparar: la columna queda "—" (adj "igual") en vez de inventar un orden.
 function slaNormalizar(rows){
   const comp = rows.filter(r=>!r.c.small && r.c.qIndex!=null && r.c.qTot>0);
   const rank = (arr, val)=>{ if(arr.length<2) return .5;
-    const s=[...arr].sort((a,b)=>a-b); return s.indexOf(val)/(s.length-1); };
+    const s=[...arr].sort((a,b)=>a-b); return (s.indexOf(val)+s.lastIndexOf(val))/2/(s.length-1); };
   const opps = comp.map(r=>r.c.oppRate), quals = comp.map(r=>r.c.qIndex);
+  const sinDif = (arr)=> arr.every(v=>v===arr[0]);
   rows.forEach(r=>{
     r.adj = null;
     if(r.c.small || r.c.qIndex==null || r.c.qTot===0 || comp.length<2) return;
+    if(sinDif(opps) || sinDif(quals)){ r.adj = "igual"; return; }
     const d = rank(opps, r.c.oppRate) - rank(quals, r.c.qIndex);
     r.adj = d > 0.15 ? "up" : d < -0.15 ? "down" : "mid";
   });
@@ -8385,10 +8408,15 @@ function slaAsesorSection(agg, leadsIn){
   const notaCambio = (k)=> rub[k].cambio
     ? `<span class="tag-sm sla-cambio" title="Del ${escAttr(slaFechaCorta(rub[k].cambio))} en adelante: ${escAttr(slaThrTxt(rub[k].thr))}. El rango completo se califica con los umbrales nuevos.">Rúbrica cambió el ${escAttr(slaFechaCorta(rub[k].cambio))}</span>` : "";
   const pct1 = (v)=> v==null ? "" : v.toFixed(1)+"%";
+  // Qué no varía entre asesores cuando el resultado ajustado no se puede comparar
+  const sinDifQ = (rs)=>{ const o = rs.filter(r=>r.adj==="igual").map(r=>r.c.oppRate);
+    return o.length && o.every(v=>v===o[0]) ? `tasa de leads con oportunidad (${Math.round(o[0])}%)` : "calidad de lead"; };
   const adjTag = (r)=> r.c.small ? `<span class="tag-sm">muestra chica</span>`
     : r.adj==="up" ? `<span class="tag-up">Supera</span>`
     : r.adj==="down" ? `<span class="tag-dn">Debajo</span>`
-    : r.adj==="mid" ? `<span class="tag-mid">En línea</span>` : `<span style="color:var(--neutro)">—</span>`;
+    : r.adj==="mid" ? `<span class="tag-mid">En línea</span>`
+    : r.adj==="igual" ? `<span class="sla-ayuda" style="color:var(--neutro)" title="${escAttr(`Sin comparación: todos los asesores tienen la misma ${sinDifQ(rows)}, así que no hay con qué ordenarlos.`)}">—</span>`
+    : `<span style="color:var(--neutro)">—</span>`;
 
   // Con un asesor elegido, la tabla muestra solo su fila (4-dic-2026); "Ver a todos" vuelve al
   // equipo. El orden, los percentiles del resultado ajustado y el selector siguen siendo del equipo.
@@ -8403,7 +8431,7 @@ function slaAsesorSection(agg, leadsIn){
     const sel = slaState.asesor===r.u;
     return `<tr class="sla-fila${sel?" sel":""}" data-sla-u="${escAttr(r.u)}" style="cursor:pointer${sel?";background:var(--crema-2)":""}"><td class="name">${escAttr(name(r.u))}${r.c.small?' <span class="tag-sm">N chica</span>':''}</td>
       <td>${gl}</td>
-      <td>${r.c.q5==null?"—":r.c.q5.toFixed(1)}</td>
+      <td${r.c.qTot?` class="sla-ayuda" title="${escAttr(slaIndiceTxt(r.c, name(r.u)))}"`:""}>${r.c.q5==null?"—":r.c.q5.toFixed(1)}</td>
       <td>${adjTag(r)}</td>
       <td>${r.c.N}</td>
       ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':r.c.naDG[d.key]?`<span class="sla-pill na" title="${escAttr(slaNaTxt(r.c.naDG[d.key]))}">N/A*</span>`:pill(r.c.sub[d.key])}</td>`).join("")}</tr>`;
@@ -8428,8 +8456,8 @@ function slaAsesorSection(agg, leadsIn){
     ${selHtml}
     <div class="table-scroll" style="margin-bottom:8px"><table class="cons sla-rank">
       <tr><th class="lft">Asesor</th>
-        <th>Nota<br>global</th><th title="Escala 1-5: 1 + 4×[(SQL Selvadentro×4 + SQL×3 + MQL×2 + CQL×1) ÷ (4 × total calificado)], con la calificación por reglas de Calidad de Leads (la etapa del pipeline manda). En blanco = ningún lead con señal para calificar.">Índice calidad<br>(1-5)</th>
-        <th title="Percentil de su tasa de oportunidades vs. percentil de la calidad de lead que recibió">Resultado<br>ajustado</th><th>N</th>
+        <th>Nota<br>global</th><th class="sla-ayuda" title="${escAttr(SLA_INDICE_AYUDA)}">Índice calidad<br>(1-5)</th>
+        <th class="sla-ayuda" title="${escAttr(SLA_AJUSTADO_AYUDA)}">Resultado<br>ajustado</th><th>N</th>
         ${SLA_DIMS.map(d=>`<th title="${escAttr(d.label)} · umbrales ${escAttr(slaThrTxt(rub[d.key].thr))} (≥ para 2 · 3 · 4 · 5)">${escAttr(d.label.split(" ")[0])}${rub[d.key].cambio?`<br>${notaCambio(d.key)}`:""}</th>`).join("")}</tr>
       ${tbody || `<tr><td colspan="10" class="lft txt-nota">Sin leads en el rango.</td></tr>`}
     </table></div>`;

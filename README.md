@@ -1237,6 +1237,15 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     leads del último rango lo traían) y el índice, y con él el cierre de ciclo y el
     resultado ajustado, salían en blanco para todos los asesores. El campo manual se
     conserva como `lvCrm` y el reporte declara cuántos leads lo traen.
+    **4-dic-2026**: el encabezado de las dos columnas explica al pasar el mouse qué son, y la
+    celda del índice de cada asesor desglosa de qué leads sale (SQL Selvadentro, SQL, MQL,
+    CQL, descalificados). Empates en el resultado ajustado: un valor repetido toma el
+    percentil promedio de sus posiciones (antes, el de la primera). Como GHL crea una
+    oportunidad por cada lead, todos tenían 100% de leads con oportunidad, empataban en el
+    percentil 0 y quien recibió mejores leads salía "Debajo" sin razón. Si la tasa (o la
+    calidad) no varía entre asesores, la columna queda "—" con la razón en el tooltip.
+    Pendiente de Dirección General: qué cuenta como "resultado" (hoy, cualquier oportunidad
+    creada) y que el índice usa la etapa y las citas, que también son trabajo del asesor.
   - **Actividad efectiva** del estado de entrega de cada mensaje (entregados +
     leídos ÷ enviados).
 - **Con el Ejecutivo de Primer Contacto** (desde su inicio, 26-oct-2026; Dirección, 13-oct-2026):
