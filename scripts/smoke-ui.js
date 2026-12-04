@@ -377,8 +377,9 @@ const PORT = process.env.PORT || 8765;
     const conNa = slaScoreAsesor(leads('ua'), rub, { na: slaNaAsesor('Alexander Prueba') }), sinNa = slaScoreAsesor(leads('u1'), rub, { na: slaNaAsesor('Asesor Uno') });
     const r = { naCierre: conNa.sub.cierre, otroCierre: sinNa.sub.cierre, globalNa: conNa.global, globalOtro: sinNa.global,
       empata: !!slaNaAsesor('ALEXÁNDER  prueba').cierre && !slaNaAsesor('Alexandra Prueba').cierre && !slaNaAsesor('').cierre };
-    r.ui = { pastilla: /N\/A\*/.test(h), nota: /N\/A por decisión de Dirección General/.test(txt), detalle: /break up: N\/A\* por decisión de Dirección General \(2 de 3 descalificados/.test(txt),
-      pie: /N\/A\* = por decisión de Dirección General/.test(txt) && /Alexander Prueba en Cierre de ciclo/.test(txt) };
+    // Desde el 4-dic-2026 sale solo "N/A", sin asterisco ni explicación de la decisión
+    r.ui = { sinAsterisco: !/N\/A\*/.test(h), sinDecision: !/por decisión de Dirección General|no cuenta en la nota global/.test(txt), detalle: /break up: N\/A · tareas/.test(txt.replace(/\s+/g, ' ')),
+      barra: /Cierre de ciclo \(break-up\)\s*N\/A/.test(txt) };
     // Alexander: sin la sub-nota de cierre su global es el promedio de las otras disponibles; Asesor Uno sí la cuenta
     r.ok = conNa.sub.cierre === null && conNa.pcts.cierre !== null && sinNa.sub.cierre === 5 && conNa.global !== sinNa.global && r.empata && Object.values(r.ui).every(Boolean);
     return r;
@@ -450,13 +451,13 @@ const PORT = process.env.PORT || 8765;
     const agg = { rango: ['2026-W48'], users: { ua: 'Alexander Prueba', u1: 'Asesor Uno', ux: 'Recepción' }, leads: todos, califCrm: 0 };
     const ver = (u) => { slaState.asesor = u; const d = document.createElement('div'); d.innerHTML = slaAsesorSection(agg, todos);
       return { filas: [...d.querySelectorAll('tr.sla-fila')].map((tr) => tr.dataset.slaU), fuera: /Fuera del equipo de ventas/.test(d.textContent),
-        opciones: d.querySelectorAll('#sla-asesor option').length, boton: !!d.querySelector('#sla-asesor-clear'), naNota: /N\/A\* = por decisión/.test(d.textContent),
+        opciones: d.querySelectorAll('#sla-asesor option').length, boton: !!d.querySelector('#sla-asesor-clear'), naNota: /N\/A\*|por decisión de Dirección General/.test(d.textContent),
         ficha: d.querySelectorAll('.lq-card h4').length }; };
     const r = { uno: ver('u1'), alex: ver('ua'), todos: ver(''), fantasma: ver('nadie') };
     ADVISOR_LIST = advPrev; slaState.asesor = selPrev;
     r.ok = r.uno.filas.join() === 'u1' && !r.uno.fuera && r.uno.opciones === 3 && r.uno.boton && !r.uno.naNota && r.uno.ficha === 1
-      && r.alex.filas.join() === 'ua' && r.alex.naNota
-      && r.todos.filas.length === 2 && r.todos.fuera && !r.todos.boton && r.todos.naNota && r.todos.ficha === 0
+      && r.alex.filas.join() === 'ua' && !r.alex.naNota
+      && r.todos.filas.length === 2 && r.todos.fuera && !r.todos.boton && !r.todos.naNota && r.todos.ficha === 0
       && r.fantasma.filas.length === 2;
     return r;
   });
@@ -486,7 +487,7 @@ const PORT = process.env.PORT || 8765;
     r.ui = { thQ: !!thQ && /SQL Selvadentro 4, SQL 3, MQL 2, CQL 1, descalificado 0/.test(thQ.title),
       thA: !!thA && /No compara la nota global/.test(thA.title),
       celda: !!celda && /de 6 leads con señal para calificar: 2 SQL Selvadentro \(4 pts\) · 0 SQL \(3\) · 2 MQL \(2\) · 0 CQL \(1\) · 2 descalificados \(0\)\./.test(celda.title),
-      guion: !!guion && /misma tasa de leads con oportunidad \(100%\)/.test(guion.title) };
+      guion: !!guion && /misma tasa de OPP real \(0%\)/.test(guion.title) };
     r.ok = r.todos100 === 'igual,igual,igual' && r.empate === 'up,down,mid' && r.normal === 'up,mid,down' && Object.values(r.ui).every(Boolean);
     return r;
   });

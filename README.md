@@ -1106,9 +1106,9 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
   30-sep-2026 (`SLA_MIN_N`), para todos los periodos.
   - **Excepciones de Dirección General por asesor** (`SLA_NA_ASESOR`, 3-dic-2026): una
     sub-nota puede salir N/A para un asesor por decisión de Dirección General, no por falta
-    de dato. Como cualquier N/A, no cuenta en su nota global. La tabla la marca **N/A\***
-    (con la decisión en el tooltip y en una nota bajo la tabla) y la ficha conserva sus
-    números ("2 de 3 descalificados…") para que se vea qué se exceptuó. Se empata por
+    de dato. Como cualquier N/A, no cuenta en su nota global. Desde el 4-dic-2026 la tabla y
+    la ficha dicen solo **N/A**, sin asterisco ni explicación (antes N/A\* con la decisión en
+    el tooltip, una nota bajo la tabla y los números en la ficha). Se empata por
     nombre contra el usuario de GHL, sin acentos ni mayúsculas (nombre completo o sus
     primeras palabras), y aplica a todo periodo. Hoy: **Alexander** en cierre de ciclo
     (break up), para dejarlo como Fernando Ibarra, que sale N/A por no tener
@@ -1244,8 +1244,10 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     oportunidad por cada lead, todos tenían 100% de leads con oportunidad, empataban en el
     percentil 0 y quien recibió mejores leads salía "Debajo" sin razón. Si la tasa (o la
     calidad) no varía entre asesores, la columna queda "—" con la razón en el tooltip.
-    Pendiente de Dirección General: qué cuenta como "resultado" (hoy, cualquier oportunidad
-    creada) y que el índice usa la etapa y las citas, que también son trabajo del asesor.
+    Desde el mismo día el "resultado" es la **tasa de OPP real**: leads del rango que hoy
+    están en Seguimiento de OPP, Carta oferta, Apartado o WON (`l.o`), no cualquier
+    oportunidad creada. La ficha dice "en OPP real: X de N". El índice sigue igual (usa la
+    etapa y las citas, que también son trabajo del asesor; se dejó así por sencillez).
   - **Actividad efectiva** del estado de entrega de cada mensaje (entregados +
     leídos ÷ enviados).
 - **Con el Ejecutivo de Primer Contacto** (desde su inicio, 26-oct-2026; Dirección, 13-oct-2026):

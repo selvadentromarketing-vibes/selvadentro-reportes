@@ -7858,9 +7858,9 @@ const SLA_DIMS = [
 ];
 // Excepciones por asesor (Dirección General): una sub-nota que sale N/A para un asesor por
 // decisión de Dirección General, no por falta de dato. Igual que cualquier N/A, no cuenta en
-// su nota global; la pantalla lo marca (N/A*) y conserva sus números para que se vea qué se
-// exceptuó. `nombre` se empata contra el usuario de GHL sin acentos ni mayúsculas: el nombre
-// completo o sus primeras palabras ("Alexander" empata "Alexander …"). Aplica a todo periodo.
+// su nota global. En pantalla sale solo "N/A", igual que una sub-nota sin dato, sin explicación
+// (Dirección General, 4-dic-2026; antes "N/A*" con la decisión y sus números). `nombre` se
+// empata contra el usuario de GHL sin acentos ni mayúsculas: el nombre completo o sus primeras palabras ("Alexander" empata "Alexander …"). Aplica a todo periodo.
 const SLA_NA_ASESOR = [
   // Break up N/A como el de Fernando Ibarra, que sale N/A por no tener descalificados (3-dic-2026)
   { nombre:"Alexander", dims:["cierre"], ref:"Dirección General, 3-dic-2026" },
@@ -7871,7 +7871,6 @@ function slaNaAsesor(nombre){
   SLA_NA_ASESOR.forEach(x=>{ const k = slaNorm(x.nombre); if(k && (n===k || n.startsWith(k+" "))) x.dims.forEach(d=>{ out[d] = x.ref; }); });
   return out;
 }
-const slaNaTxt = (ref)=> `N/A por decisión de Dirección General${ref ? ` (${ref.replace(/^Dirección General,?\s*/,"")})` : ""}: no cuenta en la nota global`;
 /* ---- Cumplimiento de tareas (Dirección General, 4-dic-2026) ----
    Universo: tareas ASIGNADAS a un asesor del roster en GoHighLevel, con fecha límite dentro del
    periodo (hora Tulum), de cualquier contacto. Antes eran las tareas de los leads que entraron en
@@ -8160,10 +8159,12 @@ function slaScoreAsesor(arr, rub, opts){
   const qTot = q.sqls+q.sql+q.mql+q.cql+q.desc;
   const qIndex = qTot ? (4*q.sqls + 3*q.sql + 2*q.mql + 1*q.cql)/(4*qTot)*100 : null;
 
-  // Tasa de oportunidades: LEADS del rango con al menos una oportunidad creada, entre
-  // todos sus leads del rango — subconjunto real, nunca puede pasar de 100% (A1).
+  // Tasa de oportunidades: LEADS del rango en OPP real (hoy en Seguimiento de OPP, Carta oferta,
+  // Apartado o WON: l.o), entre todos sus leads del rango — nunca pasa de 100% (A1). Hasta el
+  // 4-dic-2026 contaba cualquier oportunidad creada (l.opp), pero GHL crea una por cada lead: daba
+  // 100% a todos y el resultado ajustado no podía distinguir a nadie.
   const opp = arr.reduce((a,l)=>a+(l.opp||0),0);
-  const leadsConOpp = arr.filter(l=>(l.opp||0)>0).length;
+  const leadsConOpp = arr.filter(l=>(l.o||0)>0).length;
   // Índice de calidad en escala 1-5 (C2): mismo criterio publicado, solo re-escalado.
   const q5 = qIndex==null ? null : 1 + 4*qIndex/100;
   // Tasa de agendamiento y días a la cita (D3): sobre contactados efectivos con citas legibles
@@ -8187,7 +8188,7 @@ const SLA_INDICE_AYUDA = "Índice de calidad de lead (1 a 5): qué tan buenos fu
   + "Se promedian y se pasan a escala 1 a 5: 1 = todos descalificados, 5 = todos SQL Selvadentro. Los leads nuevos sin señal no cuentan. "
   + "Ojo: la clasificación toma en cuenta la etapa del pipeline, las citas y si el lead respondió, así que también refleja parte del trabajo del asesor. "
   + "Pasa el mouse sobre el número de cada asesor para ver de qué leads sale.";
-const SLA_AJUSTADO_AYUDA = "Resultado ajustado: compara, entre los asesores del equipo, su lugar en tasa de leads con oportunidad contra su lugar en calidad de los leads que recibió. "
+const SLA_AJUSTADO_AYUDA = "Resultado ajustado: compara, entre los asesores del equipo, su lugar en tasa de OPP real (leads que llegaron a Seguimiento de OPP, Carta oferta, Apartado o WON) contra su lugar en calidad de los leads que recibió. "
   + "Supera = más oportunidades de las que su calidad de leads hacía esperar · En línea = lo esperado · Debajo = menos. "
   + "No compara la nota global contra el índice de calidad. — = no hay con qué comparar (por ejemplo, todos tienen la misma tasa).";
 function slaIndiceTxt(c, nom){
@@ -8410,7 +8411,7 @@ function slaAsesorSection(agg, leadsIn){
   const pct1 = (v)=> v==null ? "" : v.toFixed(1)+"%";
   // Qué no varía entre asesores cuando el resultado ajustado no se puede comparar
   const sinDifQ = (rs)=>{ const o = rs.filter(r=>r.adj==="igual").map(r=>r.c.oppRate);
-    return o.length && o.every(v=>v===o[0]) ? `tasa de leads con oportunidad (${Math.round(o[0])}%)` : "calidad de lead"; };
+    return o.length && o.every(v=>v===o[0]) ? `tasa de OPP real (${Math.round(o[0])}%)` : "calidad de lead"; };
   const adjTag = (r)=> r.c.small ? `<span class="tag-sm">muestra chica</span>`
     : r.adj==="up" ? `<span class="tag-up">Supera</span>`
     : r.adj==="down" ? `<span class="tag-dn">Debajo</span>`
@@ -8434,7 +8435,7 @@ function slaAsesorSection(agg, leadsIn){
       <td${r.c.qTot?` class="sla-ayuda" title="${escAttr(slaIndiceTxt(r.c, name(r.u)))}"`:""}>${r.c.q5==null?"—":r.c.q5.toFixed(1)}</td>
       <td>${adjTag(r)}</td>
       <td>${r.c.N}</td>
-      ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':r.c.naDG[d.key]?`<span class="sla-pill na" title="${escAttr(slaNaTxt(r.c.naDG[d.key]))}">N/A*</span>`:pill(r.c.sub[d.key])}</td>`).join("")}</tr>`;
+      ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':pill(r.c.sub[d.key])}</td>`).join("")}</tr>`;
   }).join("")
   // Todo dueño fuera del roster, en UNA línea: volumen a corregir, jamás calificado.
   + (fuera.length && !elegido ? `<tr style="background:var(--crema)"><td class="name sla-fuera-nom">Fuera del equipo de ventas</td>
@@ -8461,9 +8462,6 @@ function slaAsesorSection(agg, leadsIn){
         ${SLA_DIMS.map(d=>`<th title="${escAttr(d.label)} · umbrales ${escAttr(slaThrTxt(rub[d.key].thr))} (≥ para 2 · 3 · 4 · 5)">${escAttr(d.label.split(" ")[0])}${rub[d.key].cambio?`<br>${notaCambio(d.key)}`:""}</th>`).join("")}</tr>
       ${tbody || `<tr><td colspan="10" class="lft txt-nota">Sin leads en el rango.</td></tr>`}
     </table></div>`;
-  // Excepciones de Dirección General: cada N/A* dice de quién, en qué sub-nota y desde cuándo.
-  const conNa = visibles.filter(r=>!r.c.small && Object.keys(r.c.naDG).length);
-  if(conNa.length) html += `<p class="hint pegada">N/A* = por decisión de Dirección General, no por falta de dato; no cuenta en la nota global: ${conNa.map(r=>`<b>${escAttr(name(r.u))}</b> en ${Object.entries(r.c.naDG).map(([k,ref])=>`${escAttr((SLA_DIMS.find(d=>d.key===k)||{label:k}).label)} (${escAttr(ref)})`).join(", ")}`).join(" · ")}.</p>`;
 
   const fichas = slaState.asesor ? rows.filter(r=>r.u===slaState.asesor) : [];
   if(!slaState.asesor && rows.length){
@@ -8476,7 +8474,7 @@ function slaAsesorSection(agg, leadsIn){
       const v=c.sub[d.key], pc=c.pcts[d.key], nd=c.cnt ? c.cnt[d.key] : null;
       // Cada porcentaje muestra los dos números de los que sale (spec A1), a un decimal
       // (spec v1.2): 39.9% redondeado a 40% junto a un 2 parecería un error de cálculo.
-      const nota = c.small ? `<span class="tag-sm">sin muestra suficiente</span>` : c.naDG[d.key] ? `N/A* <span class="tag-sm">${escAttr(slaNaTxt(c.naDG[d.key]))}</span>` : v==null ? "N/A" : v;
+      const nota = c.small ? `<span class="tag-sm">sin muestra suficiente</span>` : v==null ? "N/A" : v;
       return `<div class="sla-bar"><span class="sb-lbl" title="Umbrales ${escAttr(slaThrTxt(rub[d.key].thr))} (≥ para 2 · 3 · 4 · 5)">${escAttr(d.label)}</span>
         <span class="sb-track"><i style="width:${v==null?0:v/5*100}%;background:${col(v)}"></i></span>
         <span class="sb-val">${nota}${pc==null?"":` · ${pct1(pc)}`}${nd?` <span style="color:var(--neutro)">(${nd[0]} de ${nd[1]})</span>`:""}${notaCambio(d.key)}</span></div>`;
@@ -8488,9 +8486,9 @@ function slaAsesorSection(agg, leadsIn){
         ${c.small?'<span class="tag-sm">muestra pequeña — interpretar con cautela</span>':''}
         <span style="margin-left:auto;font-size:var(--fs-s);color:var(--neutro)">${v11?`<span class="${rev.length?"tag-dn":"tag-sm"}" title="Leads que descalificó y que el CRM marcó como descalificacion injustificada (24 h en Descalificado sin causa o evidencia), por fecha de descalificación. No es una sexta sub-nota.">Descalificaciones revertidas: ${rev.length}</span> · `:""}Nota global ${c.small?`<span class="tag-sm">sin muestra suficiente</span>`:`<b style="font-size:var(--fs-xl);color:var(--verde-prof)">${c.global==null?"—":c.global.toFixed(1)}</b>/5`}</span>
       </div>
-      <div class="lq-sub" style="margin-bottom:10px">N = ${c.N} leads · oportunidades creadas: ${c.opp} · leads con oportunidad: ${c.leadsConOpp} de ${c.leadsTot} (${Math.round(c.oppRate)}%) · ${(()=>{ if(!(agg.citasP && agg.citasP.ok)) return `citas: ${c.showed}/${c.citas} asistidas (leads del rango) · `;
+      <div class="lq-sub" style="margin-bottom:10px">N = ${c.N} leads · <span class="sla-ayuda" style="cursor:help;text-decoration:underline dotted" title="Leads del rango que hoy están en Seguimiento de OPP, Carta oferta, Apartado o WON">en OPP real: ${c.leadsConOpp} de ${c.leadsTot} (${Math.round(c.oppRate)}%)</span> · ${(()=>{ if(!(agg.citasP && agg.citasP.ok)) return `citas: ${c.showed}/${c.citas} asistidas (leads del rango) · `;
         const R = slaCitasRes(agg.citasP.rows.filter(x=>x.u===r.u));
-        return `citas del periodo: ${R.tot}${R.den?` · show ${Math.round(R.as*100/R.den)}% (${R.as} de ${R.den})`:""}${R.sinreg?` · ${R.sinreg} sin registrar asistencia`:""} · `; })()}agendamiento: ${c.agend.de?`${c.agend.con} de ${c.agend.de} con contacto o cita (${Math.round(c.agend.con/c.agend.de*100)}%)`:"—"} · índice de calidad: ${c.q5==null?"— (sin leads calificados en el CRM)":c.q5.toFixed(1)+"/5"} · break up: ${c.naDG.cierre?`N/A* por decisión de Dirección General${c.desc?` (${c.bk} de ${c.desc} descalificados con la escalera completa)`:""}`:c.desc?`${c.bk} de ${c.desc} descalificados`:"N/A (sin descalificados)"} · tareas: ${slaTareasTxt(c.tk, agg.tareas)}</div>
+        return `citas del periodo: ${R.tot}${R.den?` · show ${Math.round(R.as*100/R.den)}% (${R.as} de ${R.den})`:""}${R.sinreg?` · ${R.sinreg} sin registrar asistencia`:""} · `; })()}agendamiento: ${c.agend.de?`${c.agend.con} de ${c.agend.de} con contacto o cita (${Math.round(c.agend.con/c.agend.de*100)}%)`:"—"} · índice de calidad: ${c.q5==null?"— (sin leads calificados en el CRM)":c.q5.toFixed(1)+"/5"} · break up: ${c.naDG.cierre?"N/A":c.desc?`${c.bk} de ${c.desc} descalificados`:"N/A (sin descalificados)"} · tareas: ${slaTareasTxt(c.tk, agg.tareas)}</div>
       ${v11 ? `<div class="lq-sub" style="margin:-4px 0 10px"><b>Fuera de horario atendidos antes de las 11:00:</b> ${c.fh.de ? `${c.fh.ok} de ${c.fh.de} (${(c.fh.ok*100/c.fh.de).toFixed(1)}%)` : "ninguno en el rango"}</div>` : ""}
       ${(()=>{ const T = slaTelefonia(r.a.filter(l=>!l.sd)); return T.leads ? `<div class="lq-sub" style="margin:-4px 0 10px"><b>Llamadas:</b> ${T.n} intentos (${T.h24} en las primeras 24 h) · ${(T.n/T.leads).toFixed(1)} por lead · sin marcar: ${T.sinMarcar} de ${T.leads} leads · conectadas ${T.ok} · sin respuesta ${T.na} · <b>falla de línea ${T.li}</b>${T.soloLinea?` (${T.soloLinea} lead${T.soloLinea===1?"":"s"} donde la línea falló en todos los intentos)`:""}</div>` : ""; })()}
       ${bars}
@@ -8522,7 +8520,7 @@ function slaAsesorSection(agg, leadsIn){
     <br>Los umbrales tienen fecha de vigencia y se consultan en <b>Metas → Rúbrica de desempeño</b>: un periodo se califica con los vigentes en su último día, y el reporte nunca los cambia por su cuenta.
     <br>Escala: 5 Excelente · 4 Bueno · 3 Adecuado · 2 Necesita mejorar · 1 Crítico. La nota global es el promedio simple de las sub-notas, todas con el mismo peso. Con menos de ${SLA_MIN_N} leads no se emite nota: "sin muestra suficiente".
     <br><b>Índice de calidad (1-5)</b> = 1 + 4 × [(SQL Selvadentro×4 + SQL×3 + MQL×2 + CQL×1) ÷ (4 × total calificado)], con la <b>calificación por reglas</b> de Calidad de Leads (etapa del pipeline, oportunidades, citas, respuesta, formulario; la etapa manda). Antes se leía el campo manual "Calificación del lead" del CRM, que el equipo dejó de llenar desde la semana 33 de 2026 (hoy lo traen ${agg.califCrm||0} de ${(agg.leads||[]).length} leads del rango), y el índice salía en blanco para todos. Los leads nuevos sin ninguna señal no entran. En blanco = el asesor no tiene leads con señal.
-    <br><b>Resultado ajustado</b> compara el percentil de la tasa de oportunidades del asesor (leads con oportunidad ÷ sus leads) contra el percentil de la calidad de lead que recibió, entre asesores comparables: separa el mérito del proceso de la suerte en la asignación. En una evaluación, la conversación empieza aquí.
+    <br><b>Resultado ajustado</b> compara el percentil de la tasa de OPP real del asesor (sus leads que hoy están en Seguimiento de OPP, Carta oferta, Apartado o WON ÷ sus leads) contra el percentil de la calidad de lead que recibió, entre asesores comparables: separa el mérito del proceso de la suerte en la asignación. En una evaluación, la conversación empieza aquí.
     ${v11 ? `<br><b>Causa de descalificación</b> (spec v1.1): separa la mala calidad de lead (inválidos, fuera de la nota) de la mala gestión (lead real descartado o descalificación revertida).` : `<br><b>Pendiente:</b> la causa de descalificación necesita el campo de motivo (spec B2-8) para distinguir mala calidad de mala gestión.`}</div>`;
   return html;
 }
