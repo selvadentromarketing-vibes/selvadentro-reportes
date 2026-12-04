@@ -49,6 +49,32 @@ const PORT = process.env.PORT || 8765;
       if (op === 'get' && body.k === 'selvadentro:metas') return ok({ v: JSON.stringify({ __global: { conv: { zo: 0.30, to: 0.35, oa: 0.33, aw: 0.80 } } }) });
       return ok(op === 'get' ? { v: null } : op === 'list' ? { keys: [] } : op === 'dump' ? { rows: [] } : { ok: true }); }
     if (fn === 'sla-report' && body.action === 'users') return ok({ users: {}, fields: [], pipelines: [] });
+    // Cumplimiento de tareas (4-dic-2026): GHL simulado. La búsqueda devuelve todo en la primera página.
+    if (fn === 'sla-report' && body.action === 'tareasPagina') {
+      const B = { ua: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'].map((ct, i) => ({ id: 'ta' + (i + 1), ct, due: '', added: '' })),
+        uf: [{ id: 'tf1', ct: 'f1', due: '2026-10-20T15:00:00.000Z', added: '2026-10-20T15:00:00.000Z' }, { id: 'tf2', ct: 'f2', due: '', added: '2026-11-10T14:00:00.000Z' }, { id: 'tf3', ct: 'f3', due: '', added: '' },
+          { id: 'tf4', ct: 'f4', due: '', added: '' }, { id: 'tf5', ct: 'fCand', due: '', added: '' }, { id: 'tf6', ct: 'fBorrado', due: '2026-11-02T15:00:00.000Z', added: '' },
+          { id: 'tf7', ct: 'f7', due: '', added: '' }] };
+      const t = body.skip ? [] : (B[body.u] || []);
+      return ok({ tareas: t, n: t.length, llaves: ['_id', 'contactId', 'dueDate'] });
+    }
+    if (fn === 'sla-report' && body.action === 'tareasContactos') {
+      const tz = (d) => new Date(Date.parse(d + ':00-05:00')).toISOString();   // hora Tulum → ISO
+      const A = [['a1', 'ryan swół', '2026-10-29T21:12'], ['a2', 'yuliia voronina', '2026-11-03T15:00'], ['a3', 'steve cochrane', '2026-11-06T14:00'], ['a4', 'timmone dongen', '2026-11-08T17:00'],
+        ['a5', 'chris malit', '2026-11-11T10:00'], ['a6', 'hossein raeisi', '2026-11-12T11:00'], ['a7', 'paul milo', '2026-11-25T16:27']];
+      const D = {};
+      A.forEach(([id, n, due], i) => { D[id] = { id, c: { n, src: '', tags: [], attr: {}, u: 'ua' }, tasks: [{ id: 'ta' + (i + 1), t: i === 0 ? 'Llamada inicial' : 'Seguimiento', due: tz(due), done: true, u: 'ua' }] }; });
+      D.a1.tasks.push({ id: 'tx9', t: 'De otra persona', due: tz('2026-10-30T10:00'), done: false, u: 'otro' });          // asignada a alguien fuera del roster
+      D.a8 = { id: 'a8', c: { n: 'fuera de rango', src: '', tags: [], attr: {}, u: 'ua' }, tasks: [{ id: 'ta8', t: 'Vieja', due: tz('2026-09-01T10:00'), done: false, u: 'ua' }] };
+      D.f1 = { id: 'f1', c: { n: 'hady acurio', src: '', tags: [], attr: {}, u: 'uf' }, tasks: [{ id: 'tf1', t: 'LLAMAR YA: llamó al 0828 y habló con Sofía', due: '2026-10-20T15:00:00.000Z', done: true, u: 'uf' }] };
+      D.f2 = { id: 'f2', c: { n: 'lead dos', src: '', tags: [], attr: {}, u: 'uf' }, tasks: [{ id: 'tf2', t: 'Enviar propuesta', due: tz('2026-11-10T09:00'), done: true, u: 'uf' }] };
+      D.f3 = { id: 'f3', c: { n: 'lead tres', src: '', tags: [], attr: {}, u: 'uf' }, tasks: [{ id: 'tf3', t: 'Llamar', due: tz('2026-11-20T09:00'), done: false, u: 'uf' }] };
+      D.f4 = { id: 'f4', c: { n: 'lead cuatro', src: '', tags: [], attr: {}, u: 'uf' }, tasks: [{ id: 'tf4', t: 'Zoom', due: tz('2026-12-05T12:00'), done: false, u: 'uf' }, { id: 'tf4b', t: 'Recordatorio', due: tz('2026-11-15T12:00'), done: true, u: 'uf' }] };
+      D.fCand = { id: 'fCand', c: { n: 'candidata', src: '', tags: ['candidato-asesor'], attr: {}, u: 'uf' }, tasks: [{ id: 'tf5', t: 'Entrevista', due: tz('2026-11-05T10:00'), done: false, u: 'uf' }] };
+      D.fBorrado = { id: 'fBorrado', borrado: true };
+      D.f7 = { id: 'f7', c: { n: 'sin fecha', src: '', tags: [], attr: {}, u: 'uf' }, tasks: [{ id: 'tf7', t: 'Sin fecha', due: '', done: false, u: 'uf' }] };
+      return ok({ contactos: (body.ids || []).map((id) => D[id]).filter(Boolean) });
+    }
     // Primer Contacto: el CRM simulado con la semana sintética de scripts/pc-fixture.js
     if (fn === 'pc-report') {
       const { D } = pcFixture(), a = body.action;
@@ -376,6 +402,44 @@ const PORT = process.env.PORT || 8765;
     return r;
   });
   console.log('[desempeño] selectores de semana y aviso', JSON.stringify(rs));
+  // Cumplimiento de tareas (4-dic-2026): caso de aceptación de Alexander (7 tareas en GHL, todas
+  // completadas) y un Fernando sintético con no hecha, pendiente, reclutamiento, contacto borrado y
+  // tareas fuera del periodo o sin fecha. Por asignado y por fecha límite, no por lead del rango.
+  VISTA = 'desempeno:tareas';
+  const tk = await page.evaluate(async () => {
+    const per = { ini: '2026-10-12', fin: '2026-12-06' };
+    const TX = await slaTraerTareas(['ua', 'uf'], per);
+    const now = Date.parse('2026-12-03T18:00:00Z');
+    const T = slaTareasAgg(TX, { per, now, v11: true, oppsArr: [], usersMap: { ua: 'Alexander Urrutia', uf: 'Fernando Ibarra' }, pipesArr: [], C11: slaCamposV11([], []), roster: new Set(['ua', 'uf']) });
+    const de = (u) => T.rows.filter((r) => r.u === u);
+    const leads5 = (u) => Array.from({ length: 5 }, (_, i) => ({ id: u + 'L' + i, u, sd: false, bucket: 'b5', d10: 0, lv: 'nc', ap: { tot: 0, sh: 0, ns: 0 }, ad: false, fi: null, opp: 0 }));
+    const rub = slaRubrica(per.ini, per.fin);
+    const A = slaScoreAsesor(leads5('ua'), rub, { tareas: de('ua') }), F = slaScoreAsesor(leads5('uf'), rub, { tareas: de('uf') }), V = slaScoreAsesor(leads5('ua'), rub, {});
+    const r = { A: A.tk, F: F.tk, pctA: A.pcts.tareas, notaA: A.sub.tareas, pctF: F.pcts.tareas, notaF: F.sub.tareas, cuenta: T.cuenta,
+      fuera: de('uf').filter((x) => x.fuera).map((x) => x.n + ': ' + x.fuera), auto: T.rows.filter((x) => x.auto).map((x) => x.id + ':' + x.auto), viejo: V.sub.tareas };
+    // Pantalla: ficha de Alexander con la línea de cifras y la lista tarea por tarea
+    const advPrev = ADVISOR_LIST, selPrev = slaState.asesor, abPrev = slaState.abierto;
+    ADVISOR_LIST = [{ name: 'Alexander Urrutia', active: true }, { name: 'Fernando Ibarra', active: true }]; slaState.asesor = 'ua'; slaState.abierto = { 'tk-ua': true };
+    const todos = leads5('ua').concat(leads5('uf'));
+    const h = slaAsesorSection({ rango: ['2026-W42', '2026-W49'], users: { ua: 'Alexander Urrutia', uf: 'Fernando Ibarra' }, leads: todos, califCrm: 0, tareas: T }, todos);
+    const hViejo = slaAsesorSection({ rango: ['2026-W42', '2026-W49'], users: { ua: 'Alexander Urrutia', uf: 'Fernando Ibarra' }, leads: todos, califCrm: 0 }, todos);
+    ADVISOR_LIST = advPrev; slaState.asesor = selPrev; slaState.abierto = abPrev;
+    const d = document.createElement('div'); d.innerHTML = h; const txt = (d.innerText || d.textContent).replace(/\s+/g, ' ');
+    const dv = document.createElement('div'); dv.innerHTML = hViejo; const txtV = (dv.innerText || dv.textContent).replace(/\s+/g, ' ');
+    r.ui = { linea: /tareas: 7 con fecha límite en el periodo · 7 hechas · 0 no hechas · 0 pendientes \(aún no vencen\) · 1 automáticas/.test(txt),
+      plegable: /Tareas del periodo · 7/.test(txt), fila: (() => { const f = [...d.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent.trim()).join(' | '));
+        return f.includes('paul milo | Seguimiento | 25-nov-26 16:27 | hecha | — | sí') && f.includes('ryan swół | Llamada inicial | 29-oct-26 21:12 | hecha | automática (título de workflow) | sí'); })(),
+      alcance: /Entran las tareas asignadas a Alexander Urrutia en GoHighLevel con fecha límite del 12-oct-2026 al 6-dic-2026/.test(txt) && /No entran: 1 con fecha límite fuera del periodo\./.test(txt),
+      barra: /Cumplimiento de tareas 5 · 100\.0% \(7 de 7\)/.test(txt), viejo: /vuelve a generar el reporte para contarlas/.test(txtV) };
+    r.ok = A.tk.prog === 7 && A.tk.hechas === 7 && A.tk.noH === 0 && A.tk.pend === 0 && A.tk.fuera === 0 && A.sub.tareas === 5
+      && F.tk.prog === 5 && F.tk.hechas === 3 && F.tk.noH === 1 && F.tk.pend === 1 && F.tk.fuera === 2 && F.pcts.tareas === 75 && F.sub.tareas === 3
+      && T.cuenta.ua.fueraRango === 1 && T.cuenta.uf.sinFecha === 1 && T.cuenta.uf.fueraRango === 0
+      && r.fuera.join(' | ') === '— : contacto borrado | candidata: reclutamiento (candidato a asesor)'.replace('— : ', '—: ') && r.auto.join() === 'tf1:titulo,ta1:titulo,tf2:vence'
+      && V.sub.tareas === null && Object.values(r.ui).every(Boolean);
+    return r;
+  });
+  console.log('[desempeño] cumplimiento de tareas', JSON.stringify(tk));
+  if (!tk.ok) hallazgos.push({ vista: 'desempeno:tareas', tk });
   if (!rs.ok) hallazgos.push({ vista: 'desempeno:rangoSelectores', rs });
   // Change Spec v1.1 (Lead Filters, 1-oct-2026): los diez casos de aceptación de la
   // sección 6, con el código real de la página y datos sintéticos de la semana 5–11 oct.

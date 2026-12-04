@@ -72,7 +72,15 @@ const CONV = {
     msg("d", T0 + 4 * H, { messageType: "TYPE_CALL", status: "completed", direction: "inbound", userId: null, source: "", callDuration: 120 }),  // llamó el lead
   ],
 };
-const TAREAS = { real: [{ dueDate: iso(T0 + 20 * H), completed: true, dateUpdated: iso(T0 + 19 * H) }, { dueDate: iso(T0 + 50 * H), completed: false }] };
+// Cumplimiento de tareas (4-dic-2026): búsqueda por asignado (forma no documentada por GHL) y
+// tareas por contacto (forma documentada: sin fecha de cierre).
+const BUSQUEDA = { u1: [{ _id: "t1", contactId: "ctA", dueDate: iso(T0), dateAdded: iso(T0) }, { id: "t2", contactDetails: { id: "ctB" }, dueDate: iso(T0 + 24 * H) },
+  { _id: "t3", contactId: "ctBorrado", dueDate: iso(T0) }, "basura"] };
+let busquedas = [];
+const TAREAS = { ctA: [{ id: "t1", title: "Llamada inicial", body: "x", assignedTo: "u1", dueDate: iso(T0), completed: true, contactId: "ctA" },
+                       { id: "t9", title: "Seguimiento", assignedTo: "u2", dueDate: iso(T0), completed: false, contactId: "ctA" }],
+  ctB: [{ id: "t2", title: "Enviar propuesta", assignedTo: "u1", dueDate: iso(T0 + 24 * H), completed: false, contactId: "ctB" }],
+  real: [{ dueDate: iso(T0 + 20 * H), completed: true, dateUpdated: iso(T0 + 19 * H) }, { dueDate: iso(T0 + 50 * H), completed: false }] };
 const CITAS = { real: [{ startTime: iso(T0 + 45 * H), appointmentStatus: "confirmed" }] };
 let tagFiltro = null;
 S.ghlFetch = async (path, opts) => {
@@ -86,6 +94,16 @@ S.ghlFetch = async (path, opts) => {
     const f = opts.body.filters[0]; tagFiltro = f.operator;
     if (f.operator === "contains") { const e = new Error("Bad Request"); e.status = 422; throw e; }   // obliga al respaldo
     return { contacts: [{ id: "rev1", contactName: "Lead Revertido", dateAdded: iso(T0 - 30 * 24 * H), tags: ["descalificacion injustificada"], assignedTo: "cesar", customFields: [] }] };
+  }
+  if ((m = path.match(/^\/locations\/([^/]+)\/tasks\/search$/))) {
+    busquedas.push({ loc: m[1], body: opts.body });
+    const u = opts.body.assignedTo[0], todas = BUSQUEDA[u] || [];
+    return { tasks: opts.body.skip ? [] : todas };      // una sola página: la segunda viene vacía
+  }
+  if ((m = path.match(/^\/contacts\/([^/?]+)$/)) && !(opts && opts.method)) {
+    if (m[1] === "ctBorrado") throw Object.assign(new Error("GHL 404"), { status: 404, detail: "Contact not found" });
+    if (m[1] === "ctRoto") throw Object.assign(new Error("GHL 500"), { status: 500, detail: "" });
+    return { contact: { id: m[1], firstName: "Contacto", lastName: m[1], tags: m[1] === "ctB" ? ["candidato-asesor"] : [], source: "" } };
   }
   if (path.startsWith("/users/")) return { users: [{ id: "u1", name: "Daniela Arana" }] };
   if (path.startsWith("/calendars/?")) return { calendars: [{ id: "calZ", name: "Zoom" }, { id: "calT", name: "Tour" }, { id: "calX", name: "Roto" }] };
@@ -165,6 +183,23 @@ const call = async (body) => { const r = await handler({ httpMethod: "POST", hea
   ok(us.d.oppFields && us.d.oppFields[0] && us.d.oppFields[0].name === "Causa de descalificación" && us.d.fields[0].name === "Sin llamada - fecha de inicio", "users trae el catálogo de campos de oportunidad y de contacto", { opp: us.d.oppFields, ct: us.d.fields });
   const tg = await call({ action: "tagged", tag: "descalificacion injustificada" });
   ok(tg.status === 200 && tg.d.contacts.length === 1 && tg.d.filtro === "eq" && tagFiltro === "eq", "tagged cae al filtro de valor simple si el de arreglo se rechaza", { status: tg.status, filtro: tg.d.filtro });
+  // Cumplimiento de tareas: búsqueda por asignado y lectura por contacto
+  const tp = await call({ action: "tareasPagina", u: "u1", skip: 0 });
+  ok(tp.status === 200 && tp.d.n === 4 && tp.d.tareas.length === 3 && tp.d.tareas.map((t) => t.id + ":" + t.ct).join() === "t1:ctA,t2:ctB,t3:ctBorrado"
+    && busquedas[0].loc === "loc1" && busquedas[0].body.assignedTo.join() === "u1" && busquedas[0].body.limit === 100 && tp.d.llaves.includes("_id"),
+    "tareasPagina: busca por asignado en la cuenta y saca id y contacto con _id/id y contactId/contactDetails; ignora lo que no es objeto", { d: tp.d, busqueda: busquedas[0] });
+  const tp2 = await call({ action: "tareasPagina", u: "u1", skip: 100 });
+  ok(tp2.d.n === 0 && busquedas[1].body.skip === 100, "tareasPagina: la siguiente página con skip", tp2.d);
+  const tsinU = await call({ action: "tareasPagina" });
+  ok(tsinU.status === 400, "tareasPagina sin usuario: 400", tsinU.status);
+  const tc = await call({ action: "tareasContactos", ids: ["ctA", "ctB", "ctBorrado", "ctRoto", "no válido!"] });
+  const C = {}; (tc.d.contactos || []).forEach((x) => { C[x.id] = x; });
+  ok(tc.status === 200 && Object.keys(C).join() === "ctA,ctB,ctBorrado,ctRoto", "tareasContactos: ids inválidos fuera", Object.keys(C));
+  ok(C.ctA && C.ctA.c.n === "Contacto ctA" && C.ctA.tasks.length === 2 && C.ctA.tasks[0].t === "Llamada inicial" && C.ctA.tasks[0].done === true && C.ctA.tasks[0].u === "u1"
+    && C.ctA.tasks[0].due === iso(T0) && C.ctA.tasks[1].done === false && C.ctA.tasks[1].u === "u2", "tareasContactos: nombre y TODAS las tareas del contacto, con asignado y hecha/no hecha", C.ctA);
+  ok(C.ctB && C.ctB.c.tags.join() === "candidato-asesor", "tareasContactos: trae las etiquetas para las exclusiones", C.ctB && C.ctB.c);
+  ok(C.ctBorrado && C.ctBorrado.borrado === true && !C.ctBorrado.err, "tareasContactos: un contacto borrado (404) se marca borrado, no como falla", C.ctBorrado);
+  ok(C.ctRoto && C.ctRoto.err === true && !C.ctRoto.borrado, "tareasContactos: un 500 se marca como falla de lectura", C.ctRoto);
   console.log(fallas.length ? `\n${fallas.length} prueba(s) fallaron` : "\nTodas las pruebas del backend pasaron");
   process.exit(fallas.length ? 1 : 0);
 })().catch((e) => { console.error("FALLO DE LA PRUEBA:", e); process.exit(2); });

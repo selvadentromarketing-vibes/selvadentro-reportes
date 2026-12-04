@@ -1124,6 +1124,34 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     (antes, la semana en curso: quien pulsaba Generar regeneraba otro rango sin saberlo). Si se
     mueven sin generar, un aviso dice qué semanas se están viendo y el botón se resalta
     (`slaAvisoRango`). La generación automática de la semana nueva sigue usando la semana en curso.
+  - **Cumplimiento de tareas** (regla del 4-dic-2026, para todo periodo al regenerar). Antes
+    se contaban solo las tareas de los leads **creados** en el rango, a nombre del **dueño**
+    del lead (no de quien tenía asignada la tarea), con el estado de cuando se generó, y
+    toda tarea completada salía "en fecha": el API de tareas por contacto de GHL
+    (`GET /contacts/{id}/tasks`) no trae fecha de completado, creación ni modificación, y el
+    código leía campos que nunca llegan. Por eso no cuadraba con GHL (Fernando 21/21). Ahora,
+    al pulsar **Generar reporte**:
+    - Se piden a GHL las tareas **asignadas** a cada asesor del equipo
+      (`POST /locations/{id}/tasks/search`, acción `tareasPagina`, paginada de 100 en 100),
+      de cualquier contacto, y se leen su contacto y sus tareas por el endpoint documentado
+      (acción `tareasContactos`, lotes de 10). La búsqueda sirve solo para descubrir los
+      contactos: su respuesta no está documentada, así que el estado y la fecha límite salen
+      del endpoint por contacto. Si la búsqueda trae tareas pero ninguna con contacto, se
+      reporta "formato cambió" y la sub-nota queda N/A, nunca un cero silencioso.
+    - Cuentan las que tienen **fecha límite** dentro del periodo (hora Tulum). Cifras:
+      programadas · **hechas** · **no hechas** (abiertas y ya vencidas) · **pendientes**
+      (abiertas que aún no vencen; no cuentan). Sub-nota = hechas ÷ (hechas + no hechas),
+      umbrales 50·70·85·95. No se mide retraso: GHL no da cuándo se completó (para eso haría
+      falta un webhook de "tarea completada" que guarde la fecha).
+    - Fuera del conteo, con la razón en la lista: contacto borrado, contacto que no se pudo
+      leer (vuelve a generar), registro de prueba, candidato a asesor, lead inválido (R-01),
+      error de asignación (R-03) y tareas que vencen después de que el lead se descalificó.
+    - **Automáticas**: título de workflow ("Llamada inicial", "LLAMAR YA") o creada ya
+      vencida (fecha límite a ≤2 min de su alta). Se rotulan pero **cuentan**, hasta que
+      Dirección General decida.
+    - Ficha del asesor: plegable "Tareas del periodo" con contacto, título, fecha límite,
+      estado, origen y si cuenta. Para cuadrar con GHL: Tareas → filtro asignado al asesor y
+      fecha límite del periodo. Un reporte guardado antes de esta regla dice "vuelve a generar".
   - **Umbrales con fecha de vigencia** (Change Spec v1.2 de Dirección General,
     25-sep-2026). Velocidad de primer contacto pasa de 10·20·30·45 (la recalibración de
     la spec v1.0 al cambiar la ventana a 5 min, rechazada por laxa) a **20·40·60·80**,

@@ -7871,6 +7871,132 @@ function slaNaAsesor(nombre){
   return out;
 }
 const slaNaTxt = (ref)=> `N/A por decisión de Dirección General${ref ? ` (${ref.replace(/^Dirección General,?\s*/,"")})` : ""}: no cuenta en la nota global`;
+/* ---- Cumplimiento de tareas (Dirección General, 4-dic-2026) ----
+   Universo: tareas ASIGNADAS a un asesor del roster en GoHighLevel, con fecha límite dentro del
+   periodo (hora Tulum), de cualquier contacto. Antes eran las tareas de los leads que entraron en
+   el rango, contadas para el dueño del lead: no cuadraban con GHL (que las cuenta por asignado).
+   · hecha    = completada en GHL al generar el reporte. GHL no da la fecha de cierre de una tarea
+                (/contacts/{id}/tasks trae solo título, fecha límite, asignado, contacto y
+                completada), así que no se mide si se cerró tarde. Antes, sin esa fecha, toda tarea
+                completada salía "en fecha".
+   · no hecha = abierta con la fecha límite ya pasada.
+   · pendiente= abierta que todavía no vence: no cuenta (ni a favor ni en contra).
+   Subnota = hechas ÷ (hechas + no hechas), con los umbrales de siempre.
+   Las que nacen vencidas por workflow ("Llamada inicial", "LLAMAR YA…") se marcan, pero cuentan:
+   excluirlas está pendiente de decisión de Dirección. */
+const SLA_TAREA_AUTO_RX = /^\s*(llamada inicial|llamar ya)\b/i;
+const SLA_TAREA_AUTO_MS = 2*60e3;     // fecha límite a ≤2 min de la creación (si GHL da la creación)
+const SLA_TAREA_EST = { hecha:"hecha", no:"no hecha", pend:"pendiente", "?":"sin leer" };
+const slaFechaHoraTul = (t)=>{ if(t==null || !isFinite(t)) return "—"; const d = new Date(t - LQ_TZ_MS);
+  return `${d.getUTCDate()}-${SLA_MESES[d.getUTCMonth()]}-${String(d.getUTCFullYear()).slice(2)} ${String(d.getUTCHours()).padStart(2,"0")}:${String(d.getUTCMinutes()).padStart(2,"0")}`; };
+// Trae de GHL las tareas de los asesores: la búsqueda por asignado (sin filtro de fechas y con una
+// respuesta que GHL no documenta) solo dice en qué contactos hay tareas suyas; los datos de cada
+// tarea salen de /contacts/{id}/tasks. Devuelve null si se cancela.
+async function slaTraerTareas(asesores, per, avisa){
+  const DIA = 86400e3;
+  const t0 = per && per.ini ? Date.parse(per.ini+"T00:00:00"+LQ_TZ) - DIA : -Infinity;
+  const t1 = per && per.fin ? Date.parse(per.fin+"T23:59:59.999"+LQ_TZ) + DIA : Infinity;
+  const porU = {}, llaves = new Set(); let crudas = 0, leidas = 0, conCt = 0;
+  for(let k=0; k<asesores.length; k++){
+    const u = asesores[k], vistos = new Set();
+    for(let skip=0, pag=0; pag<80; pag++){
+      if(syncCancelado("sla")) return null;
+      const r = await slaFn({ action:"tareasPagina", u, skip });
+      (r.llaves||[]).forEach(x=>llaves.add(x));
+      const n = r.n||0, ts = r.tareas||[];
+      crudas += n; leidas += ts.length;
+      const nuevas = ts.filter(t=>t.id && !vistos.has(t.id));
+      nuevas.forEach(t=>{
+        vistos.add(t.id); if(!t.ct) return; conCt++;
+        if(t.del) return;
+        const d = Date.parse(t.due||"");
+        if(isFinite(d) && (d < t0 || d > t1)) return;   // claramente fuera del periodo
+        (porU[u] = porU[u] || []).push({ id:t.id, ct:t.ct, due:t.due||"", added:t.added||"" });
+      });
+      if(!n || !nuevas.length) break;
+      skip += n;
+    }
+    avisa && avisa(`Trayendo las tareas de los asesores… ${k+1} de ${asesores.length}`);
+  }
+  // Si GHL trae tareas pero el reporte no reconoce ni una con su contacto, la forma cambió.
+  if(crudas && (!leidas || !conCt)) throw new Error(`GHL respondió las tareas en un formato que el reporte no reconoce (campos: ${[...llaves].join(", ") || "ninguno"})`);
+  const cts = [...new Set(Object.values(porU).flat().map(t=>t.ct))];
+  const datos = {};
+  for(let i=0; i<cts.length; i+=10){
+    if(syncCancelado("sla")) return null;
+    const ids = cts.slice(i, i+10);
+    try{ const r = await slaFn({ action:"tareasContactos", ids }); (r.contactos||[]).forEach(x=>{ datos[x.id] = x; }); }
+    catch(e){ ids.forEach(id=>{ datos[id] = { id, err:true }; }); }
+    avisa && avisa(`Leyendo las tareas de cada contacto… ${Math.min(i+10, cts.length)} de ${cts.length}`);
+  }
+  return { porU, cts: datos, llaves:[...llaves], errCts: Object.values(datos).filter(x=>x.err && !x.tasks).length, t: Date.now() };
+}
+// Una fila por tarea asignada a un asesor del roster con fecha límite en el periodo, con su estado
+// y, si sale del conteo, la razón. cuenta[u] = tareas suyas con fecha fuera del periodo o sin fecha.
+function slaTareasAgg(TX, ctx){
+  if(!TX) return null;
+  if(TX.err) return { err: TX.err };
+  const { per, now, v11, oppsArr, usersMap, pipesArr, C11, roster } = ctx;
+  const t0 = Date.parse(per.ini+"T00:00:00"+LQ_TZ), t1 = Date.parse(per.fin+"T23:59:59.999"+LQ_TZ);
+  const cts = TX.cts || {};
+  const thin = Object.values(cts).filter(x=>x && x.c).map(x=>({ id:x.id, n:x.c.n, src:x.c.src, tags:x.c.tags||[], attr:x.c.attr||{} }));
+  const disp = v11 ? slaDisposiciones(thin, oppsArr, usersMap, pipesArr, C11, now) : {};
+  const rows = [], vistos = new Set(), cuenta = {}, creada = {};
+  Object.values(TX.porU||{}).forEach(ts=> ts.forEach(z=>{ if(z.added) creada[z.id] = z.added; }));
+  const cnt = (u)=> cuenta[u] = cuenta[u] || { fueraRango:0, sinFecha:0 };
+  Object.values(cts).forEach(x=>{
+    if(!x || !Array.isArray(x.tasks)) return;
+    const c = x.c || null, d = disp[x.id];
+    x.tasks.forEach(t=>{
+      if(!t.id || vistos.has(t.id) || !roster.has(t.u)) return;
+      vistos.add(t.id);
+      const due = Date.parse(t.due||"");
+      if(!isFinite(due)){ cnt(t.u).sinFecha++; return; }
+      if(due < t0 || due > t1){ cnt(t.u).fueraRango++; return; }
+      const fuera = x.borrado ? "contacto borrado"
+        : !c ? "no se pudo leer el contacto (vuelve a generar)"
+        : RX_REGISTRO_PRUEBA.test(c.n||"") ? "registro de prueba"
+        : slaEsReclut({ tags:c.tags||[], src:c.src||"", attr:c.attr||{} }) ? "reclutamiento (candidato a asesor)"
+        : d && d.tipo==="invalido" ? `lead inválido${d.causa ? ` (${d.causa})` : ""}`
+        : d && d.tipo==="broker" ? "error de asignación (broker)"
+        : d && d.cut && due > d.cut ? "vence después de que el lead se descalificó"
+        : "";
+      const add = Date.parse(creada[t.id] || "");
+      const auto = SLA_TAREA_AUTO_RX.test(t.t||"") ? "titulo" : (isFinite(add) && Math.abs(due-add) <= SLA_TAREA_AUTO_MS) ? "vence" : "";
+      rows.push({ id:t.id, ct:x.id, n: c ? c.n : "(contacto borrado)", t: t.t || "(sin título)", due, u:t.u,
+        est: t.done ? "hecha" : due < now ? "no" : "pend", ...(auto ? { auto } : {}), ...(fuera ? { fuera } : {}) });
+    });
+  });
+  // Tareas que la búsqueda encontró en contactos que no se pudieron leer (o ya no existen)
+  Object.entries(TX.porU||{}).forEach(([u, ts])=> ts.forEach(t=>{
+    const x = cts[t.ct];
+    if(vistos.has(t.id) || !roster.has(u) || !x || Array.isArray(x.tasks)) return;
+    const due = Date.parse(t.due||"");
+    if(isFinite(due) && (due < t0 || due > t1)) return;
+    vistos.add(t.id);
+    rows.push({ id:t.id, ct:t.ct, n:"—", t:"(no se pudo leer)", due: isFinite(due) ? due : null, u, est:"?",
+      fuera: x.borrado ? "contacto borrado" : "no se pudo leer en GHL (vuelve a generar)" });
+  }));
+  rows.sort((a,b)=>(a.due||0)-(b.due||0));
+  return { rows, cuenta, t: TX.t || now, ini: per.ini, fin: per.fin };
+}
+function slaTareasTxt(tk, TA){
+  if(TA && TA.err) return `no se pudieron leer de GHL (${escAttr(TA.err)}): Cumplimiento queda N/A`;
+  if(!tk || !tk.leidas) return "vuelve a generar el reporte para contarlas con la regla del 4-dic-2026";
+  return `${tk.prog} con fecha límite en el periodo · ${tk.hechas} hechas · ${tk.noH} no hechas · ${tk.pend} pendientes (aún no vencen)${tk.auto?` · ${tk.auto} automáticas`:""}${tk.fuera?` · ${tk.fuera} fuera del conteo`:""}`;
+}
+// Lista tarea por tarea del asesor, con el alcance escrito arriba: para cuadrar contra GHL.
+function slaTareasDetalle(r, agg, name){
+  const TA = agg.tareas;
+  if(!TA || TA.err || !Array.isArray(r.tks)) return "";
+  const cu = (TA.cuenta||{})[r.u] || { fueraRango:0, sinFecha:0 };
+  const origen = (x)=> x.auto==="titulo" ? "automática (título de workflow)" : x.auto==="vence" ? "automática (vence al crearse)" : "—";
+  const filas = r.tks.map(x=>`<tr><td class="lft celda-fuerte">${escAttr(x.n)}</td><td class="lft" style="white-space:normal;min-width:180px">${escAttr(x.t)}</td><td>${escAttr(slaFechaHoraTul(x.due))}</td><td class="lft">${escAttr(SLA_TAREA_EST[x.est]||x.est)}</td><td class="lft">${origen(x)}</td><td class="lft">${x.fuera ? `no · ${escAttr(x.fuera)}` : "sí"}</td></tr>`).join("");
+  const noEntran = [cu.fueraRango ? `${cu.fueraRango} con fecha límite fuera del periodo` : "", cu.sinFecha ? `${cu.sinFecha} sin fecha límite` : ""].filter(Boolean).join(" y ");
+  const cuerpo = `<p class="hint" style="margin:6px 0">Entran las tareas <b>asignadas a ${escAttr(name(r.u))}</b> en GoHighLevel con <b>fecha límite del ${escAttr(slaFechaCorta(TA.ini))} al ${escAttr(slaFechaCorta(TA.fin))}</b> (hora Tulum), de cualquier contacto. Estado al generar el reporte (${escAttr(slaFechaHoraTul(TA.t))}): <b>hecha</b> = completada en GHL; <b>no hecha</b> = abierta con la fecha límite vencida; <b>pendiente</b> = abierta que todavía no vence (no cuenta). GHL no da la fecha en que se cerró una tarea, así que no se mide si se cerró tarde. Subnota = hechas ÷ (hechas + no hechas). Para cuadrar con GHL: Tareas, filtrando por asignado y por fecha límite.${noEntran ? ` No entran: ${noEntran}.` : ""}${slaState.camp ? " Con la campaña elegida, solo las tareas de contactos de esa campaña." : ""} <b>Automática</b> = título de un workflow conocido (Llamada inicial, LLAMAR YA) o fecha límite igual a la de creación: se marca, pero cuenta (pendiente de decisión de Dirección).</p>
+    ${r.tks.length ? `<div class="table-scroll"><table class="cons"><tr><th class="lft">Contacto</th><th class="lft">Título</th><th>Fecha límite</th><th class="lft">Estado</th><th class="lft">Origen</th><th class="lft">Cuenta</th></tr>${filas}</table></div>` : `<p class="hint">Sin tareas asignadas con fecha límite en el periodo.</p>`}`;
+  return slaPlegable("tk-"+slaSlug(r.u), `Tareas del periodo · ${r.tks.length}`, cuerpo);
+}
 // Muestra mínima para emitir nota: con menos de SLA_MIN_N leads se marca y sale del ranking.
 // Era 10 (spec v1.0/v1.2); Dirección General la bajó a 5 el 30-sep-2026: con 5 o más se
 // analiza al asesor. Aplica a todos los periodos.
@@ -7981,9 +8107,13 @@ function slaScoreAsesor(arr, rub, opts){
   // de leads invertía el ranking: 700% y 143% puntuaban 5/5 y el 13% real puntuaba 2).
   const desc = cd.filter(l=>l.lv==="desc").length;
   const bk = cd.filter(l=>l.lv==="desc" && l.breakup).length;
-  // Cumplimiento de tareas (C1): tareas del CRM cerradas en o antes de su fecha.
-  let tkProg=0, tkFecha=0, tkVenc=0, tkLeidas=false;
-  cd.forEach(l=>{ if(l.terr || !l.tk) return; tkLeidas=true; tkProg+=l.tk.prog||0; tkFecha+=l.tk.enFecha||0; tkVenc+=l.tk.venc||0; });
+  // Cumplimiento de tareas (4-dic-2026): opts.tareas = las filas del asesor en agg.tareas. Sin
+  // ellas (reporte generado antes del cambio, o GHL no respondió) la subnota queda N/A.
+  const tkRows = opts && Array.isArray(opts.tareas) ? opts.tareas : null;
+  const tkC = tkRows ? tkRows.filter(r=>!r.fuera) : [];
+  const tk = tkRows ? { leidas:true, prog: tkC.length, hechas: tkC.filter(r=>r.est==="hecha").length, noH: tkC.filter(r=>r.est==="no").length,
+    pend: tkC.filter(r=>r.est==="pend").length, auto: tkC.filter(r=>r.auto).length, fuera: tkRows.length - tkC.length } : { leidas:false };
+  const tkDen = tk.leidas ? tk.hechas + tk.noH : 0;
   // Actividad efectiva: entregados + leídos ÷ enviados
   // Las llamadas que volvieron por falla de línea (failed/busy/canceled) llegan aparte
   // (d.linea): fuera del denominador desde SLA_LINEA_DESDE; antes, contaban como fallidas.
@@ -7998,7 +8128,7 @@ function slaScoreAsesor(arr, rub, opts){
   const pcts = {
     vel: NV ? b5*100/NV : null, cad: pct(c3),
     cierre: desc > 0 ? bk*100/desc : null,
-    tareas: (tkLeidas && tkProg > 0) ? tkFecha*100/tkProg : null,
+    tareas: tkDen > 0 ? tk.hechas*100/tkDen : null,
     efec: pctEfec,
     c5: pct(c5), d05: NV ? cv.filter(l=>l.bucket==="b5").length*100/NV : null,
     d30: NV ? cv.filter(l=>l.bucket==="b30").length*100/NV : null, d120: NV ? cv.filter(l=>l.bucket==="b120").length*100/NV : null,
@@ -8008,7 +8138,7 @@ function slaScoreAsesor(arr, rub, opts){
   const cnt = {
     vel: NV ? [b5,NV] : null, cad:[c3,N],
     cierre: desc>0 ? [bk,desc] : null,
-    tareas: (tkLeidas && tkProg>0) ? [tkFecha,tkProg] : null,
+    tareas: tkDen > 0 ? [tk.hechas, tkDen] : null,
     efec: env>0 ? [ent,env] : null,
   };
   // Con menos de SLA_MIN_N leads no hay nota (ni sub-notas ni global): "sin muestra
@@ -8041,7 +8171,7 @@ function slaScoreAsesor(arr, rub, opts){
   const diasCita = slaMedian(agBase.filter(l=>l.fi && l.ap && l.ap.f && l.ap.f>=l.fi).map(l=>(l.ap.f-l.fi)/86400e3));
   return { N, sub, global, pcts, cnt, q, qTot, qIndex, q5,
            oppRate: arr.length ? leadsConOpp/arr.length*100 : 0, opp, leadsConOpp, leadsTot: arr.length,
-           tk: { prog: tkProg, enFecha: tkFecha, venc: tkVenc, leidas: tkLeidas },
+           tk,
            fh: { de: fhDe, ok: fhOk },               // fuera de horario atendidos antes de las 11:00 (R-04)
            agend: { con: agCon, de: agBase.length, dias: diasCita },
            small, bk, desc, lineaN, lineaFuera, naDG,
@@ -8239,7 +8369,11 @@ function slaAsesorSection(agg, leadsIn){
   const per = slaPeriodoDe(agg.rango);
   const rub = slaRubrica(per.ini, per.fin);
   const lineaFuera = slaLineaFuera(per);
-  let rows = Object.keys(groups).map(u=>({ u, a:groups[u], c:slaScoreAsesor(groups[u], rub, { lineaFuera, na: slaNaAsesor(agg.users[u]) }) }));
+  // Tareas del periodo por asesor (4-dic-2026). Con una campaña elegida, solo las de los contactos de esa campaña.
+  const TA = agg.tareas && !agg.tareas.err && Array.isArray(agg.tareas.rows) ? agg.tareas : null;
+  const ctsFiltro = slaState.camp ? new Set(universo.map(l=>l.id)) : null;
+  const tkDe = (u)=> TA ? TA.rows.filter(r=>r.u===u && (!ctsFiltro || ctsFiltro.has(r.ct))) : undefined;
+  let rows = Object.keys(groups).map(u=>({ u, a:groups[u], tks: tkDe(u), c:slaScoreAsesor(groups[u], rub, { lineaFuera, na: slaNaAsesor(agg.users[u]), tareas: tkDe(u) }) }));
   rows.sort((x,y)=>(y.c.global??-1)-(x.c.global??-1));
   slaNormalizar(rows);
   // Si el roster no empató con ningún usuario de GHL (nombres distintos), avisar en vez
@@ -8324,7 +8458,7 @@ function slaAsesorSection(agg, leadsIn){
       </div>
       <div class="lq-sub" style="margin-bottom:10px">N = ${c.N} leads · oportunidades creadas: ${c.opp} · leads con oportunidad: ${c.leadsConOpp} de ${c.leadsTot} (${Math.round(c.oppRate)}%) · ${(()=>{ if(!(agg.citasP && agg.citasP.ok)) return `citas: ${c.showed}/${c.citas} asistidas (leads del rango) · `;
         const R = slaCitasRes(agg.citasP.rows.filter(x=>x.u===r.u));
-        return `citas del periodo: ${R.tot}${R.den?` · show ${Math.round(R.as*100/R.den)}% (${R.as} de ${R.den})`:""}${R.sinreg?` · ${R.sinreg} sin registrar asistencia`:""} · `; })()}agendamiento: ${c.agend.de?`${c.agend.con} de ${c.agend.de} con contacto o cita (${Math.round(c.agend.con/c.agend.de*100)}%)`:"—"} · índice de calidad: ${c.q5==null?"— (sin leads calificados en el CRM)":c.q5.toFixed(1)+"/5"} · break up: ${c.naDG.cierre?`N/A* por decisión de Dirección General${c.desc?` (${c.bk} de ${c.desc} descalificados con la escalera completa)`:""}`:c.desc?`${c.bk} de ${c.desc} descalificados`:"N/A (sin descalificados)"} · tareas: ${c.tk.leidas?`${c.tk.prog} programadas · ${c.tk.enFecha} en fecha · ${c.tk.venc} vencidas abiertas`:"sin datos de tareas"}</div>
+        return `citas del periodo: ${R.tot}${R.den?` · show ${Math.round(R.as*100/R.den)}% (${R.as} de ${R.den})`:""}${R.sinreg?` · ${R.sinreg} sin registrar asistencia`:""} · `; })()}agendamiento: ${c.agend.de?`${c.agend.con} de ${c.agend.de} con contacto o cita (${Math.round(c.agend.con/c.agend.de*100)}%)`:"—"} · índice de calidad: ${c.q5==null?"— (sin leads calificados en el CRM)":c.q5.toFixed(1)+"/5"} · break up: ${c.naDG.cierre?`N/A* por decisión de Dirección General${c.desc?` (${c.bk} de ${c.desc} descalificados con la escalera completa)`:""}`:c.desc?`${c.bk} de ${c.desc} descalificados`:"N/A (sin descalificados)"} · tareas: ${slaTareasTxt(c.tk, agg.tareas)}</div>
       ${v11 ? `<div class="lq-sub" style="margin:-4px 0 10px"><b>Fuera de horario atendidos antes de las 11:00:</b> ${c.fh.de ? `${c.fh.ok} de ${c.fh.de} (${(c.fh.ok*100/c.fh.de).toFixed(1)}%)` : "ninguno en el rango"}</div>` : ""}
       ${(()=>{ const T = slaTelefonia(r.a.filter(l=>!l.sd)); return T.leads ? `<div class="lq-sub" style="margin:-4px 0 10px"><b>Llamadas:</b> ${T.n} intentos (${T.h24} en las primeras 24 h) · ${(T.n/T.leads).toFixed(1)} por lead · sin marcar: ${T.sinMarcar} de ${T.leads} leads · conectadas ${T.ok} · sin respuesta ${T.na} · <b>falla de línea ${T.li}</b>${T.soloLinea?` (${T.soloLinea} lead${T.soloLinea===1?"":"s"} donde la línea falló en todos los intentos)`:""}</div>` : ""; })()}
       ${bars}
@@ -8334,6 +8468,7 @@ function slaAsesorSection(agg, leadsIn){
       <div style="font-size:var(--fs-s);font-weight:600;color:var(--neutro);margin:12px 0 4px">Distribución de velocidad de primer contacto</div>
       <div class="lq-qbar">${dist.map(([k,,cl])=>`<span style="width:${c.pcts[k]||0}%;background:${cl}"></span>`).join("")}</div>
       <div class="lq-legend-dots" style="margin:8px 0 4px;flex-wrap:wrap;row-gap:4px">${dist.map(([k,lbl,cl])=>`<span><i style="background:${cl};display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px"></i>${lbl} ${pct1(c.pcts[k])}</span>`).join("")}</div>
+      ${slaTareasDetalle(r, agg, name)}
     </div>`;
   }).join("");
 
@@ -8349,7 +8484,7 @@ function slaAsesorSection(agg, leadsIn){
       : `leads con 1er toque manual en ≤5 minutos, desde la entrada del lead, las 24 horas (reglas anteriores al ${escAttr(slaFechaCorta(SLA_V11_DESDE))})`}, sobre todos sus leads del periodo; ${rub.vel.thr[3]}% o más es un 5. ${slaHistorialTxt("vel", rub)}
     <br><b>Cadencia / seguimiento:</b> ${slaThrTxt(rub.cad.thr)} — leads con ≥3 días distintos de contacto manual en sus primeros 10 días. ${slaHistorialTxt("cad", rub)}
     <br><b>Cierre de ciclo:</b> ${slaThrTxt(rub.cierre.thr)} — de los leads DESCALIFICADOS del asesor, cuántos recibieron la escalera completa antes de retirarse. Sin descalificados: N/A. Nunca un denominador de reemplazo.${v11?` Con una excepción "sin llamada" válida o pendiente de validación, cada paso se completa con 1 mensaje + 1 email mientras la etiqueta está puesta, y "sin respuesta" se cuenta desde la fecha de la etiqueta (R-05).`:""} ${slaHistorialTxt("cierre", rub)}
-    <br><b>Cumplimiento de tareas:</b> ${slaThrTxt(rub.tareas.thr)} — tareas del CRM cerradas en o antes de su fecha, sobre las programadas. Sustituye a "Seguimiento a futuro" (sus campos no existen en GHL). El % nunca se lee sin sus tres cifras: programadas, en fecha y vencidas abiertas — un % alto con pocas tareas premia programar menos. Umbrales propuestos. ${slaHistorialTxt("tareas", rub)}
+    <br><b>Cumplimiento de tareas:</b> ${slaThrTxt(rub.tareas.thr)} — tareas <b>asignadas al asesor</b> en GHL con fecha límite dentro del periodo, de cualquier contacto: hechas ÷ (hechas + no hechas). Hecha = completada al generar el reporte; no hecha = abierta con la fecha límite vencida; las abiertas que todavía no vencen no cuentan. GHL no da la fecha de cierre de una tarea, así que no se mide si se cerró tarde (regla del 4-dic-2026; antes eran las tareas de los leads del rango, por dueño del lead, y toda tarea completada salía "en fecha"). El % nunca se lee sin sus cifras, y cada ficha trae la lista tarea por tarea. Sustituye a "Seguimiento a futuro" (sus campos no existen en GHL). ${slaHistorialTxt("tareas", rub)}
     <br><b>Actividad efectiva:</b> ${slaThrTxt(rub.efec.thr)} — mensajes entregados + leídos (y llamadas conectadas) ÷ enviados, de las acciones manuales del asesor. ${lineaFuera ? `Las llamadas que la línea no completó (failed, busy, canceled) no cuentan: son telefonía, no desempeño (desde el ${escAttr(slaFechaCorta(SLA_LINEA_DESDE))}).` : `En este periodo las fallas de línea todavía cuentan como fallidas; desde el ${escAttr(slaFechaCorta(SLA_LINEA_DESDE))} salen del cálculo.`} ${slaHistorialTxt("efec", rub)}
     ${v11?`<br><b>Qué leads cuentan (spec v1.1):</b> los <b>leads inválidos</b> y los <b>errores de asignación</b> (brokers) salen del numerador y del denominador de todas las sub-notas desde su alta: no cuentan ni a favor ni en contra (R-01, R-03). Un <b>lead real descartado</b> se mide hasta su entrada a Descalificado; nada posterior cuenta. Una <b>descalificación revertida</b> cuenta para quien la descalificó, hasta esa fecha (R-02). <b>Contacto efectivo</b> = respuesta del lead o llamada de ≥90 s; una acción manual sola nunca lo es (R-06).`:""}
     <br>Los umbrales tienen fecha de vigencia y se consultan en <b>Metas → Rúbrica de desempeño</b>: un periodo se califica con los vigentes en su último día, y el reporte nunca los cambia por su cuenta.
@@ -8646,6 +8781,7 @@ function buildSlaAgg(rango, contactsArr, sweepMap, oppsArr, usersMap, fieldsArr,
            pc: PCX ? { enEj: pcEnEj.length, ent: pcEnt.length, desde: X.pc.activaYMD || "" } : null,
            plant: Object.values(sweepMap||{}).reduce((a,r)=>a+((r&&r.plant)||0), 0),
            citasP: slaCitasDelPeriodo(X, contactsArr, oppsArr, ctPipe, (id)=> reclIds.has(id) || (v11 && fueraDeTodo(id)), now, per),
+           tareas: slaTareasAgg(X.tareas, { per, now, v11, oppsArr, usersMap: usersMap||{}, pipesArr, C11, roster: slaRosterIds(usersMap||{}) }),
            v11: v11 ? slaResumenV11({ contactsArr: contactsArr.filter(c=>!reclIds.has(c.id)), tagged: X.tagged||[], disp, esTest, rangoSet, per, C11, H11, X, leads }) : null,
            reclExcl };
 }
@@ -9442,7 +9578,7 @@ function slaRender(){
     <b>Med. efectivo:</b> mediana desde la entrada (alta) del lead al contacto efectivo; depende de que el lead responda, por eso no se exige como el 1er toque.
     <br><b>Riesgo</b> · <b>Lead sin toque:</b> lead activo con más de 7 días sin toque manual del asesor y sin respuesta del lead — la secuencia
     automática no cuenta como toque (si contara, un lead abandonado con drip activo nunca aparecería en la lista) ·
-    <b>Tareas programadas · en fecha · vencidas:</b> tareas del CRM del asesor; cerradas en o antes de su fecha; abiertas ya pasada su fecha — el % nunca se lee sin el conteo.
+    <b>Tareas · hechas · no hechas · pendientes:</b> tareas asignadas al asesor en GHL con fecha límite en el periodo; completadas; abiertas con la fecha límite vencida; abiertas que aún no vencen (no cuentan) — el % nunca se lee sin el conteo.
     <br><b>Embudo y resultado</b> · <b>Agendadas</b> (tabla de citas del periodo): citas que se agendaron en el rango, de cualquier lead, sin canceladas · <b>Tasa de agendamiento:</b> de los leads que entraron en el rango con contacto efectivo o con cita, cuántos tienen cita (quien agenda por el link sin escribir también cuenta) · <b>Tasa de agendamiento sobre leads:</b> lo mismo, pero entre todos los leads del rango ·
     <b>Show rate:</b> asistió ÷ (asistió + no show) de las citas con fecha en el rango, de cualquier lead; la asistencia sale del calendario y, si la cita pasó sin estatus final, de la etapa del lead (Zoom/Tour realizado o posterior = asistió; no show / re agendar = no asistió) · meta <b>75%</b> ·
     <b>OPP:</b> registros del pipeline que alcanzaron la etapa "Seguimiento de OPP" o posterior (Seguimiento de OPP, Carta oferta, Apartado, WON), por asesor asignado. Una cotización enviada todavía no cuenta como OPP. Cohorte: creados en el rango, en su etapa de hoy ·
@@ -9590,6 +9726,14 @@ async function slaSync(){
       bar.style.width=(14+Math.round(done/Math.max(1,aBarrer.length)*80))+"%";
       lbl.textContent=`Analizando conversaciones y citas… ${done} de ${aBarrer.length}`;
     }
+    // Cumplimiento de tareas (Dirección General, 4-dic-2026): las tareas ASIGNADAS a cada asesor
+    // del roster, de toda la cuenta (no solo de los leads del rango). Si no se pueden leer, la
+    // subnota queda N/A y se dice por qué: nunca un 0.
+    let tareasX = null;
+    try{ tareasX = await slaTraerTareas([...slaRosterIds(usersMap)], slaPeriodoDe(rango), (t)=>{ lbl.textContent = t; }); }
+    catch(e){ tareasX = { err: String(e.message||e) }; fallos.push("las tareas de los asesores (Cumplimiento de tareas queda N/A)"); }
+    if(syncCancelado("sla")){ toast("Reporte cancelado"); return; }
+    if(tareasX && tareasX.errCts) fallos.push(`las tareas de ${tareasX.errCts} contacto${tareasX.errCts===1?"":"s"} (salen del conteo de tareas; vuelve a generar)`);
     bar.style.width="100%"; lbl.textContent="Procesando…";
     if(lotesFallidos){
       fallos.push(`las conversaciones y citas de ${leadsSinBarrer} lead${leadsSinBarrer!==1?"s":""} `
@@ -9597,7 +9741,7 @@ async function slaSync(){
         + `sus asesores salen con menos actividad de la real`);
     }
     slaState.agg = buildSlaAgg(rango, contactsArr, sweepMap, oppsArr, usersMap, fieldsArr, pipesArr,
-      { oppFields, oppFieldsOk, ncState, tagged, taggedOk, taggedTruncado, now: ahora, citas: citasArr, citasOk, citasErr, pc: pcX });
+      { oppFields, oppFieldsOk, ncState, tagged, taggedOk, taggedTruncado, now: ahora, citas: citasArr, citasOk, citasErr, pc: pcX, tareas: tareasX });
     slaState.agg.fallos = fallos;
     // Comprimido como Calidad de Leads (sSetCabe): el kv acepta hasta 512KB por valor.
     sSetCabe(SLA_AGG_KEY, slaState.agg, 500*1024)

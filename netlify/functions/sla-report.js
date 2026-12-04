@@ -38,6 +38,18 @@
 //     citas de TODOS los calendarios con fecha de la cita en [start, end] (no por alta del
 //     lead); ag = cuándo se agendó. El front pide el fin del rango + 120 días para ver
 //     también las citas que se AGENDARON en el rango para fechas posteriores.
+//   { action:"tareasPagina", u, skip? } → { tareas:[{id, ct, due, added, del}], n, llaves[] }
+//     Cumplimiento de tareas (Dirección General, 4-dic-2026): una página de las tareas
+//     ASIGNADAS al usuario u en toda la cuenta (POST /locations/{id}/tasks/search). Ese
+//     endpoint no tiene filtro de fechas y GHL no documenta los campos de su respuesta, así
+//     que solo se usa para saber en qué contactos hay tareas del asesor; los datos de cada
+//     tarea salen de /contacts/{id}/tasks (documentado). n = tareas crudas de la página;
+//     llaves = campos que trajo GHL, para diagnosticar si cambia la forma.
+//   { action:"tareasContactos", ids:[contactId,...] } (máx 10)
+//     → { contactos:[{id, c?:{n,src,tags,attr,u}, tasks?:[{id,t,due,done,u}], borrado?, err?}] }
+//     Datos del contacto (nombre, etiquetas: para las exclusiones) y TODAS sus tareas.
+//     /contacts/{id}/tasks trae solo id, title, body, assignedTo, dueDate, completed y
+//     contactId: NO trae fecha de cierre, así que no se mide el retraso.
 //   { action:"tagged", tag } → { contacts:[…como contacts], filtro }
 //     contactos con esa etiqueta, de cualquier fecha: las descalificaciones revertidas se
 //     cuentan por la fecha de descalificación, no por la de alta del lead.
@@ -413,6 +425,10 @@ async function sweepOne(id, opt, excl) {
     out.cl.t.sort((a, b) => a - b);
     out.tel.llaves = [...llaves].slice(0, 30);
   } catch (e) { out.cerr = true; /* conversaciones no disponibles: se marca, no se asume "sin contacto" */ }
+  // Tareas del contacto: abiertasFut alimenta la integridad del pipeline (next step con fecha).
+  // La subnota "Cumplimiento de tareas" YA NO usa este conteo (4-dic-2026): contaba las tareas
+  // de los leads del rango por dueño del lead, y como /contacts/{id}/tasks no trae fecha de
+  // cierre, toda tarea completada salía "en fecha". Ahora sale de tareasPagina/tareasContactos.
   // Tareas del contacto (spec C1): programadas, cerradas en fecha y vencidas abiertas.
   // El manual gobierna cada cadencia con tareas, así que son evidencia que el asesor ya
   // produce — no un campo nuevo que alguien tenga que acordarse de llenar.
@@ -622,6 +638,51 @@ async function opps({ startAfter, startAfterId, since }) {
   return { opps: out, cursor, total, fetched: out.length };
 }
 
+// ---- Cumplimiento de tareas (Dirección General, 4-dic-2026) ------------------------------
+const TAREAS_LIMITE = 100;
+const idDe = (x) => (x && typeof x === "object" ? String(x.id || x._id || "") : "");
+async function tareasPagina({ u, skip }) {
+  if (!u) throw Object.assign(new Error("u requerido (id del usuario de GHL)"), { status: 400 });
+  const data = await ghl(`/locations/${encodeURIComponent(LOCATION_ID)}/tasks/search`, {
+    method: "POST", body: { assignedTo: [String(u)], limit: TAREAS_LIMITE, skip: Math.max(0, Number(skip) || 0) },
+  });
+  const raw = Array.isArray(data && data.tasks) ? data.tasks : [];
+  const llaves = new Set();
+  raw.slice(0, 5).forEach((t) => { if (t && typeof t === "object" && !Array.isArray(t)) Object.keys(t).forEach((k) => llaves.add(k)); });
+  const tareas = raw.map((t) => {
+    if (!t || typeof t !== "object" || Array.isArray(t)) return null;
+    const ct = t.contactId || idDe(t.contactDetails) || idDe(t.contact) || "";
+    return { id: idDe(t), ct: String(ct || ""), due: t.dueDate || "", added: t.dateAdded || t.createdAt || "", del: t.deleted === true };
+  }).filter(Boolean);
+  return { tareas, n: raw.length, llaves: [...llaves].slice(0, 30) };
+}
+// Un contacto borrado responde 404 (o 400 "not found"): no es una falla de lectura.
+const esNoEncontrado = (e) => e && (e.status === 404 || ((e.status === 400 || e.status === 422) && /not\s*found|no\s*encontr|does not exist/i.test(String(e.detail || ""))));
+async function tareasContactos({ ids }) {
+  const lista = (Array.isArray(ids) ? ids : []).map(String).filter((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, 10);
+  const contactos = await Promise.all(lista.map(async (id) => {
+    const r = { id };
+    const [c, tk] = await Promise.allSettled([
+      ghl(`/contacts/${encodeURIComponent(id)}`),
+      ghl(`/contacts/${encodeURIComponent(id)}/tasks`),
+    ]);
+    if (c.status === "fulfilled") {
+      const m = mapContact((c.value && c.value.contact) || c.value || {});
+      r.c = { n: m.n, src: m.src, tags: m.tags, attr: m.attr, u: m.u };
+    } else if (esNoEncontrado(c.reason)) r.borrado = true;
+    else r.err = true;
+    if (tk.status === "fulfilled") {
+      r.tasks = ((tk.value && tk.value.tasks) || []).map((t) => ({
+        id: idDe(t), t: String(t.title || "").slice(0, 140), due: t.dueDate || "",
+        done: t.completed === true || /^complet/i.test(String(t.status || "")), u: String(t.assignedTo || ""),
+      }));
+    } else if (esNoEncontrado(tk.reason)) r.borrado = true;
+    else r.err = true;
+    return r;
+  }));
+  return { contactos };
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return S.corsPreflight();
   if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
@@ -651,7 +712,9 @@ exports.handler = async (event) => {
     if (payload.action === "opps") return json(200, await opps(payload));
     if (payload.action === "tagged") return json(200, await tagged(payload));
     if (payload.action === "citas") return json(200, await citas(payload));
-    return json(400, { error: "action debe ser 'contacts', 'sweep', 'users', 'opps', 'tagged' o 'citas'" });
+    if (payload.action === "tareasPagina") return json(200, await tareasPagina(payload));
+    if (payload.action === "tareasContactos") return json(200, await tareasContactos(payload));
+    return json(400, { error: "action debe ser 'contacts', 'sweep', 'users', 'opps', 'tagged', 'citas', 'tareasPagina' o 'tareasContactos'" });
   } catch (e) {
     const status = e.status === 429 ? 429 : e.status === 400 ? 400 : 502;
     return json(status, { error: String(e.message || e), detail: e.detail });
