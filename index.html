@@ -8390,7 +8390,11 @@ function slaAsesorSection(agg, leadsIn){
     : r.adj==="down" ? `<span class="tag-dn">Debajo</span>`
     : r.adj==="mid" ? `<span class="tag-mid">En línea</span>` : `<span style="color:var(--neutro)">—</span>`;
 
-  const tbody = rows.map(r=>{
+  // Con un asesor elegido, la tabla muestra solo su fila (4-dic-2026); "Ver a todos" vuelve al
+  // equipo. El orden, los percentiles del resultado ajustado y el selector siguen siendo del equipo.
+  const elegido = slaState.asesor && rows.some(r=>r.u===slaState.asesor) ? slaState.asesor : "";
+  const visibles = elegido ? rows.filter(r=>r.u===elegido) : rows;
+  const tbody = visibles.map(r=>{
     // Con menos de SLA_MIN_N leads NO se emite nota (regla de la spec): "sin muestra
     // suficiente", nunca un 1.0 Crítico que persiga a alguien en una evaluación.
     const gl = r.c.small ? `<span class="tag-sm" style="white-space:normal;max-width:110px;text-align:center">sin muestra suficiente</span>`
@@ -8405,7 +8409,7 @@ function slaAsesorSection(agg, leadsIn){
       ${SLA_DIMS.map(d=>`<td>${r.c.small?'<span class="sla-pill na">—</span>':r.c.naDG[d.key]?`<span class="sla-pill na" title="${escAttr(slaNaTxt(r.c.naDG[d.key]))}">N/A*</span>`:pill(r.c.sub[d.key])}</td>`).join("")}</tr>`;
   }).join("")
   // Todo dueño fuera del roster, en UNA línea: volumen a corregir, jamás calificado.
-  + (fuera.length ? `<tr style="background:var(--crema)"><td class="name sla-fuera-nom">Fuera del equipo de ventas</td>
+  + (fuera.length && !elegido ? `<tr style="background:var(--crema)"><td class="name sla-fuera-nom">Fuera del equipo de ventas</td>
       <td colspan="3" class="lft txt-nota">No se califica</td><td><b>${fuera.length}</b></td><td colspan="${SLA_DIMS.length}" class="lft txt-nota" style="white-space:normal">Leads asignados a alguien que no vende (${[...new Set(fuera.map(l=>name(l.u)))].slice(0,6).map(escAttr).join(", ")}): volumen a corregir reasignándolos a un asesor del roster.${enRescate?` Incluye <b>${enRescate}</b> descalificación${enRescate===1?"":"es"} revertida${enRescate===1?"":"s"}, hoy en Rescate: lo que su asesor original hizo antes de descalificarla${enRescate===1?"":"s"} cuenta en su nota.`:""}</td></tr>` : "");
 
   // Selector de asesor: abre en todo el equipo (así se ve quién se está quedando
@@ -8430,7 +8434,7 @@ function slaAsesorSection(agg, leadsIn){
       ${tbody || `<tr><td colspan="10" class="lft txt-nota">Sin leads en el rango.</td></tr>`}
     </table></div>`;
   // Excepciones de Dirección General: cada N/A* dice de quién, en qué sub-nota y desde cuándo.
-  const conNa = rows.filter(r=>!r.c.small && Object.keys(r.c.naDG).length);
+  const conNa = visibles.filter(r=>!r.c.small && Object.keys(r.c.naDG).length);
   if(conNa.length) html += `<p class="hint pegada">N/A* = por decisión de Dirección General, no por falta de dato; no cuenta en la nota global: ${conNa.map(r=>`<b>${escAttr(name(r.u))}</b> en ${Object.entries(r.c.naDG).map(([k,ref])=>`${escAttr((SLA_DIMS.find(d=>d.key===k)||{label:k}).label)} (${escAttr(ref)})`).join(", ")}`).join(" · ")}.</p>`;
 
   const fichas = slaState.asesor ? rows.filter(r=>r.u===slaState.asesor) : [];

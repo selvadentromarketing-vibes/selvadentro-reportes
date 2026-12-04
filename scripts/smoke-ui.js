@@ -440,6 +440,28 @@ const PORT = process.env.PORT || 8765;
   });
   console.log('[desempeño] cumplimiento de tareas', JSON.stringify(tk));
   if (!tk.ok) hallazgos.push({ vista: 'desempeno:tareas', tk });
+  // Con un asesor elegido la tabla muestra solo su fila; "Ver a todos" vuelve al equipo (4-dic-2026).
+  VISTA = 'desempeno:soloElegido';
+  const se = await page.evaluate(() => {
+    const leads = (u) => Array.from({ length: 6 }, (_, i) => ({ id: u + i, u, sd: false, bucket: 'b5', d10: 0, lv: i < 3 ? 'desc' : 'nc', breakup: i < 2, ap: { tot: 0, sh: 0, ns: 0 }, ad: false, fi: null, opp: 0 }));
+    const advPrev = ADVISOR_LIST, selPrev = slaState.asesor;
+    ADVISOR_LIST = [{ name: 'Alexander Prueba', active: true }, { name: 'Asesor Uno', active: true }];
+    const todos = leads('ua').concat(leads('u1'), leads('ux').slice(0, 2));
+    const agg = { rango: ['2026-W48'], users: { ua: 'Alexander Prueba', u1: 'Asesor Uno', ux: 'Recepción' }, leads: todos, califCrm: 0 };
+    const ver = (u) => { slaState.asesor = u; const d = document.createElement('div'); d.innerHTML = slaAsesorSection(agg, todos);
+      return { filas: [...d.querySelectorAll('tr.sla-fila')].map((tr) => tr.dataset.slaU), fuera: /Fuera del equipo de ventas/.test(d.textContent),
+        opciones: d.querySelectorAll('#sla-asesor option').length, boton: !!d.querySelector('#sla-asesor-clear'), naNota: /N\/A\* = por decisión/.test(d.textContent),
+        ficha: d.querySelectorAll('.lq-card h4').length }; };
+    const r = { uno: ver('u1'), alex: ver('ua'), todos: ver(''), fantasma: ver('nadie') };
+    ADVISOR_LIST = advPrev; slaState.asesor = selPrev;
+    r.ok = r.uno.filas.join() === 'u1' && !r.uno.fuera && r.uno.opciones === 3 && r.uno.boton && !r.uno.naNota && r.uno.ficha === 1
+      && r.alex.filas.join() === 'ua' && r.alex.naNota
+      && r.todos.filas.length === 2 && r.todos.fuera && !r.todos.boton && r.todos.naNota && r.todos.ficha === 0
+      && r.fantasma.filas.length === 2;
+    return r;
+  });
+  console.log('[desempeño] solo el asesor elegido', JSON.stringify(se));
+  if (!se.ok) hallazgos.push({ vista: 'desempeno:soloElegido', se });
   if (!rs.ok) hallazgos.push({ vista: 'desempeno:rangoSelectores', rs });
   // Change Spec v1.1 (Lead Filters, 1-oct-2026): los diez casos de aceptación de la
   // sección 6, con el código real de la página y datos sintéticos de la semana 5–11 oct.
@@ -506,9 +528,11 @@ const PORT = process.env.PORT || 8765;
     slaState.asesor = 'u1'; slaState.agg = agg; agg.ts = now;
     navIr('ventas', 'desempeno'); slaRender();
     const vista = document.getElementById('view-sla'), txt = vista.innerText, html = vista.innerHTML;
+    // La fila "Fuera del equipo de ventas" solo sale con todo el equipo (con un asesor elegido, solo su fila)
+    slaState.asesor = ''; slaRender(); const txtTodos = document.getElementById('view-sla').innerText; slaState.asesor = 'u1'; slaRender();
     r.c1 = !L.inv && V.invalidos.some(x => x.id === 'inv' && x.causa === 'Contacto inapropiado / broma') && agg.leads.filter(l => l.u === 'u1' && l.fi).length === 0;
     r.c2 = !!(L.real && L.real.dq && L.real.dq.tipo === 'real' && disp.real.cut === Z('2026-10-06T16:00:00'));
-    r.c3 = !!(L.rev && L.rev.uNota === 'u1' && L.rev.u === 'ces' && V.revertidas.some(x => x.id === 'rev' && x.asesorU === 'u1')) && /Descalificaciones revertidas: 1/.test(txt) && /Incluye 1 descalificación revertida, hoy en Rescate/.test(txt);
+    r.c3 = !!(L.rev && L.rev.uNota === 'u1' && L.rev.u === 'ces' && V.revertidas.some(x => x.id === 'rev' && x.asesorU === 'u1')) && /Descalificaciones revertidas: 1/.test(txt) && /Incluye 1 descalificación revertida, hoy en Rescate/.test(txtTodos) && !/Incluye 1 descalificación revertida/.test(txt);
     r.c3b = !!(L.pend && L.pend.dq && L.pend.dq.tipo === 'pendiente') && V.pendientes === 1;
     r.c4 = !L.brk && !L.brk2 && !L.brk3 && V.brokers.map(x => x.id).sort().join() === 'brk,brk2,brk3'
       && (V.brokers.find(x => x.id === 'brk3') || {}).por === 'etiqueta Broker-signup-web';

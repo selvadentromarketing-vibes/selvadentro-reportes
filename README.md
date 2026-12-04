@@ -1118,6 +1118,9 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     quepa sin scroll horizontal (probado a 1024 px). La fila "Fuera del equipo de ventas"
     lleva los dueños en su nota, que se parte en renglones, y no en la columna Asesor (la
     estiraba y dejaba un hueco entre el nombre y N).
+    Al elegir un asesor (selector o clic en su fila) la tabla muestra **solo su fila** y su
+    ficha; **Ver a todos** (o otro clic en la fila) vuelve al equipo (4-dic-2026). El orden, el
+    resultado ajustado (percentiles) y el selector siguen calculándose sobre todo el equipo.
   - **Selectores de semana** (3-dic-2026): no filtran lo que está en pantalla; solo dicen qué
     semanas leer al pulsar **Generar reporte** (1–3 min, relee el CRM y reemplaza el reporte
     compartido de todo el equipo). Al abrir, ahora muestran las semanas del reporte guardado
