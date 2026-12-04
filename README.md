@@ -1248,12 +1248,13 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     están en Seguimiento de OPP, Carta oferta, Apartado o WON (`l.o`), no cualquier
     oportunidad creada. La ficha dice "en OPP real: X de N". El índice sigue igual (usa la
     etapa y las citas, que también son trabajo del asesor; se dejó así por sencillez).
-    Las etapas de OPP salen de **cada pipeline** con la misma regla de Calidad de Leads
-    (`lqOppThresholds`: la primera etapa de OPP del pipeline y las vivas que siguen; la lista
-    está en Diagnóstico → Pipelines y etapas). Antes Desempeño buscaba los nombres exactos del
-    pipeline de ventas y los leads de **Seminarios de inversión** (Alexander, Fernando) nunca
-    contaban como OPP real; eso también los dejaba fuera de SQL Selvadentro en el índice de
-    calidad. Requiere regenerar el reporte.
+    En el pipeline **Seguimiento de ventas** la OPP real son, como siempre, exactamente esas
+    cuatro etapas (`SLA_ETAPAS_OPP`). En **cualquier otro pipeline** (p. ej. Seminarios de
+    inversión, donde viven los leads de Alexander y Fernando) se usa la regla de Calidad de
+    Leads (`lqOppThresholds`: la primera etapa de OPP de ese pipeline y las vivas que siguen;
+    la lista está en Diagnóstico → Pipelines y etapas). Antes solo valían los cuatro nombres y
+    los leads del seminario nunca contaban como OPP real, ni como SQL Selvadentro en el índice
+    de calidad (Dirección General, 4-dic-2026). Requiere regenerar el reporte.
   - **Actividad efectiva** del estado de entrega de cada mensaje (entregados +
     leídos ÷ enviados).
 - **Con el Ejecutivo de Primer Contacto** (desde su inicio, 26-oct-2026; Dirección, 13-oct-2026):

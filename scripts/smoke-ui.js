@@ -500,7 +500,7 @@ const PORT = process.env.PORT || 8765;
     const Z = (local) => Date.parse(local + '-05:00'), iso = (t) => new Date(t).toISOString();
     const users = { u1: 'Alexander Urrutia' };
     const pipes = [
-      { id: 'pv', name: 'Seguimiento de ventas', stages: [{ id: 'v1', name: 'Contacto establecido' }, { id: 'v2', name: 'Cotización enviada' }, { id: 'v3', name: 'Seguimiento de OPP' }, { id: 'v4', name: 'Carta oferta' }, { id: 'v5', name: 'Rescate' }] },
+      { id: 'pv', name: 'Seguimiento de ventas', stages: [{ id: 'v1', name: 'Contacto establecido' }, { id: 'v2', name: 'Cotización enviada' }, { id: 'v3', name: 'Seguimiento de OPP' }, { id: 'v4', name: 'Carta oferta' }, { id: 'v5', name: 'Rescate' }, { id: 'v6', name: 'Zoom de cierre' }] },
       { id: 'ps', name: 'Seminarios de inversión', stages: [{ id: 's1', name: 'Registrado' }, { id: 's2', name: 'Asistió al seminario' }, { id: 's3', name: 'OPP seminario' }, { id: 's4', name: 'Apartado' }, { id: 's5', name: 'Largo plazo' }] },
     ];
     const contactos = [], sweeps = {}, opps = [];
@@ -511,11 +511,14 @@ const PORT = process.env.PORT || 8765;
     };
     lead('semOpp', 'ps', 's3'); lead('semApart', 'ps', 's4'); lead('semAsis', 'ps', 's2'); lead('semLargo', 'ps', 's5');
     lead('venCot', 'pv', 'v2'); lead('venOpp', 'pv', 'v4'); lead('venRes', 'pv', 'v5');
+    lead('venOtra', 'pv', 'v6');   // en Seguimiento de ventas solo cuentan los cuatro nombres de siempre
     const agg = buildSlaAgg(['2026-W41'], contactos, sweeps, opps, users, [], pipes, { oppFields: [], oppFieldsOk: true, ncState: {}, tagged: [], taggedOk: true, now: Z('2026-10-12T12:00:00') });
     const o = {}; agg.leads.forEach((l) => { o[l.id] = l.o; });
     const c = slaScoreAsesor(agg.leads.filter((l) => l.u === 'u1'), slaRubrica('2026-10-05', '2026-10-11'), {});
     const r = { o, leadsConOpp: c.leadsConOpp, de: c.leadsTot };
-    r.ok = o.semOpp === 1 && o.semApart === 1 && o.semAsis === 0 && o.semLargo === 0 && o.venCot === 0 && o.venOpp === 1 && o.venRes === 0 && c.leadsConOpp === 3 && c.leadsTot === 7;
+    r.ok = o.semOpp === 1 && o.semApart === 1 && o.semAsis === 0 && o.semLargo === 0 && o.venCot === 0 && o.venOpp === 1 && o.venRes === 0 && o.venOtra === 0 && c.leadsConOpp === 3 && c.leadsTot === 8
+      && lqIsOppStage('v6', { v3: { p: 'Seguimiento de ventas', s: 'Seguimiento de OPP', i: 2 }, v6: { p: 'Seguimiento de ventas', s: 'Zoom de cierre', i: 5 } },
+        lqOppThresholds({ v3: { p: 'Seguimiento de ventas', s: 'Seguimiento de OPP', i: 2 }, v6: { p: 'Seguimiento de ventas', s: 'Zoom de cierre', i: 5 } }));
     return r;
   });
   console.log('[desempeño] OPP real en Seminarios de inversión', JSON.stringify(os));

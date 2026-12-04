@@ -8564,14 +8564,17 @@ function buildSlaAgg(rango, contactsArr, sweepMap, oppsArr, usersMap, fieldsArr,
   // Catálogo de pipelines/etapas, literal del CRM (spec B1/D1/E1)
   const pipeName = {}, stageName = {}, stageOfPipe = {};
   (pipesArr||[]).forEach(p=>{ pipeName[p.id]=p.name||""; (p.stages||[]).forEach(s=>{ stageName[s.id]=s.name||""; stageOfPipe[s.id]=p.name||""; }); });
-  // OPP real por pipeline, con la misma regla de Calidad de Leads (lqOppThresholds): en cada
-  // pipeline, la primera etapa de OPP y las vivas que siguen. Hasta el 4-dic-2026 se buscaban los
-  // nombres exactos del pipeline de ventas (SLA_ETAPAS_OPP) y los leads del pipeline de
-  // Seminarios de inversión (Alexander, Fernando) nunca contaban como OPP real.
+  // OPP real. En el pipeline "Seguimiento de ventas" se queda la regla de siempre: los nombres
+  // exactos de SLA_ETAPAS_OPP (Seguimiento de OPP, Carta oferta, Apartado, WON). En cualquier otro
+  // pipeline (p. ej. Seminarios de inversión, donde viven los leads de Alexander y Fernando) se usa
+  // la regla de Calidad de Leads (lqOppThresholds: la primera etapa de OPP de ese pipeline y las
+  // vivas que siguen). Hasta el 4-dic-2026 solo valían esos nombres exactos y los leads del
+  // seminario nunca contaban como OPP real (Dirección General, 4-dic-2026).
   const etapasLq = {};
   (pipesArr||[]).forEach(p=>(p.stages||[]).forEach((s,i)=>{ if(s.id) etapasLq[s.id] = { p:p.name||"", s:s.name||"", i:s.position ?? i }; }));
   const oppTh = lqOppThresholds(etapasLq);
-  const esEtapaOpp = (sid)=> lqIsOppStage(sid, etapasLq, oppTh);
+  const esEtapaOpp = (sid)=> SLA_RX_PIPE_VENTAS.test(stageOfPipe[sid]||"")
+    ? SLA_ETAPAS_OPP.has(stageName[sid]||"") : lqIsOppStage(sid, etapasLq, oppTh);
   // Pipeline/etapa actual por contacto: la oportunidad movida más recientemente,
   // y el conjunto de pipelines donde el contacto tiene oportunidades (para el alcance).
   const ctPipe = {};
@@ -8890,6 +8893,8 @@ const SLA_ETAPAS_EXCL = ["Sin Respuesta","WON","Largo plazo","Corretaje","Nurtur
 // Las cuatro etapas que cuentan como OPP, con la grafía LITERAL del CRM ("Carta oferta"
 // lleva la o minúscula). Solicitud de cambio del 2026-09-07; una cotización enviada no es OPP.
 const SLA_ETAPAS_OPP = new Set(["Seguimiento de OPP","Carta oferta","Apartado","WON"]);
+// Pipeline principal de ventas: ahí la OPP real son exactamente esas cuatro etapas.
+const SLA_RX_PIPE_VENTAS = /seguimiento\s+de\s+ventas/i;
 // Integridad del pipeline (Anexo 1 / spec B2-2): toda oportunidad ABIERTA en zona de OPP
 // debe tener un "next step con fecha" — una tarea abierta con fecha límite hoy o después,
 // o una cita futura. Sin eso, el Anexo la declara incompleta. Solo se juzgan los leads
