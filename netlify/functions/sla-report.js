@@ -658,13 +658,31 @@ async function tareasPagina({ u, skip }) {
 }
 // Un contacto borrado responde 404 (o 400 "not found"): no es una falla de lectura.
 const esNoEncontrado = (e) => e && (e.status === 404 || ((e.status === 400 || e.status === 422) && /not\s*found|no\s*encontr|does not exist/i.test(String(e.detail || ""))));
+// GHL limita las llamadas por segundo: 10 contactos con 2 lecturas cada uno a la vez (20 juntas)
+// recibían 429 y salían del conteo de tareas (64 contactos el 4-dic-2026). Ahora se leen de 3 en 3
+// y un 429 o un 5xx se reintenta dos veces más, con pausa creciente.
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+async function ghlPaciente(path) {
+  for (let i = 0; ; i++) {
+    try { return await ghl(path); }
+    catch (e) {
+      if (i >= 2 || !(e.status === 429 || (e.status >= 500 && e.status <= 599))) throw e;
+      await pausa(1500 * (i + 1));
+    }
+  }
+}
+async function enGrupos(items, n, fn) {
+  const out = [];
+  for (let i = 0; i < items.length; i += n) out.push(...(await Promise.all(items.slice(i, i + n).map(fn))));
+  return out;
+}
 async function tareasContactos({ ids }) {
   const lista = (Array.isArray(ids) ? ids : []).map(String).filter((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, 10);
-  const contactos = await Promise.all(lista.map(async (id) => {
+  const contactos = await enGrupos(lista, 3, async (id) => {
     const r = { id };
     const [c, tk] = await Promise.allSettled([
-      ghl(`/contacts/${encodeURIComponent(id)}`),
-      ghl(`/contacts/${encodeURIComponent(id)}/tasks`),
+      ghlPaciente(`/contacts/${encodeURIComponent(id)}`),
+      ghlPaciente(`/contacts/${encodeURIComponent(id)}/tasks`),
     ]);
     if (c.status === "fulfilled") {
       const m = mapContact((c.value && c.value.contact) || c.value || {});
@@ -679,7 +697,7 @@ async function tareasContactos({ ids }) {
     } else if (esNoEncontrado(tk.reason)) r.borrado = true;
     else r.err = true;
     return r;
-  }));
+  });
   return { contactos };
 }
 

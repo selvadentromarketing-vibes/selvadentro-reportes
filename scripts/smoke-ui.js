@@ -376,7 +376,8 @@ const PORT = process.env.PORT || 8765;
     const rub = slaRubrica('2026-11-23', '2026-11-29');
     const conNa = slaScoreAsesor(leads('ua'), rub, { na: slaNaAsesor('Alexander Prueba') }), sinNa = slaScoreAsesor(leads('u1'), rub, { na: slaNaAsesor('Asesor Uno') });
     const r = { naCierre: conNa.sub.cierre, otroCierre: sinNa.sub.cierre, globalNa: conNa.global, globalOtro: sinNa.global,
-      empata: !!slaNaAsesor('ALEXÁNDER  prueba').cierre && !slaNaAsesor('Alexandra Prueba').cierre && !slaNaAsesor('').cierre };
+      empata: !!slaNaAsesor('ALEXÁNDER  prueba').cierre && !slaNaAsesor('Alexandra Prueba').cierre && !slaNaAsesor('').cierre
+        && !!slaNaAsesor('Fernando Ibarra').cierre && !slaNaAsesor('Fernando López').cierre && !slaNaAsesor('Fernando Ibarra').tareas };
     // Desde el 4-dic-2026 sale solo "N/A", sin asterisco ni explicación de la decisión
     r.ui = { sinAsterisco: !/N\/A\*/.test(h), sinDecision: !/por decisión de Dirección General|no cuenta en la nota global/.test(txt), detalle: /break up: N\/A · tareas/.test(txt.replace(/\s+/g, ' ')),
       barra: /Cierre de ciclo \(break-up\)\s*N\/A/.test(txt) };

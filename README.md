@@ -1110,9 +1110,15 @@ reporte semanal de disciplina comercial, directo del CRM y con nombres:
     la ficha dicen solo **N/A**, sin asterisco ni explicación (antes N/A\* con la decisión en
     el tooltip, una nota bajo la tabla y los números en la ficha). Se empata por
     nombre contra el usuario de GHL, sin acentos ni mayúsculas (nombre completo o sus
-    primeras palabras), y aplica a todo periodo. Hoy: **Alexander** en cierre de ciclo
-    (break up), para dejarlo como Fernando Ibarra, que sale N/A por no tener
+    primeras palabras), y aplica a todo periodo. Hoy: **Alexander** (3-dic-2026) y
+    **Fernando Ibarra** (4-dic-2026) en cierre de ciclo (break up): N/A siempre, tengan o no
     descalificados. Quitar o agregar una excepción es editar esa lista (requiere deploy).
+  - **Reintentos** (4-dic-2026): GHL rechazaba con 429 parte de las lecturas de tareas (64
+    contactos fuera del conteo en cada generación) y un lote de barrido de 8 leads superó los
+    ~30 s de Netlify (504). Ahora `tareasContactos` lee de 3 en 3 con dos reintentos y pausa
+    creciente ante 429/5xx, el front hace una segunda vuelta con los contactos que fallaron, y
+    un lote de barrido que falla se reintenta lead por lead: solo queda fuera el que de verdad
+    no se puede leer.
   - **Tabla del ranking** (dic-2026): Asesor · Nota global · Índice de calidad · Resultado
     ajustado · N · las cinco sub-notas, para que la nota quede junto al nombre y la tabla
     quepa sin scroll horizontal (probado a 1024 px). La fila "Fuera del equipo de ventas"

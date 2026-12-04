@@ -7864,6 +7864,8 @@ const SLA_DIMS = [
 const SLA_NA_ASESOR = [
   // Break up N/A como el de Fernando Ibarra, que sale N/A por no tener descalificados (3-dic-2026)
   { nombre:"Alexander", dims:["cierre"], ref:"Dirección General, 3-dic-2026" },
+  // Break up de Fernando Ibarra N/A siempre, tenga o no descalificados (4-dic-2026)
+  { nombre:"Fernando Ibarra", dims:["cierre"], ref:"Dirección General, 4-dic-2026" },
 ];
 function slaNaAsesor(nombre){
   const n = slaNorm(nombre), out = {};
@@ -7928,6 +7930,18 @@ async function slaTraerTareas(asesores, per, avisa){
     try{ const r = await slaFn({ action:"tareasContactos", ids }); (r.contactos||[]).forEach(x=>{ datos[x.id] = x; }); }
     catch(e){ ids.forEach(id=>{ datos[id] = { id, err:true }; }); }
     avisa && avisa(`Leyendo las tareas de cada contacto… ${Math.min(i+10, cts.length)} de ${cts.length}`);
+  }
+  // Segunda vuelta para los que GHL no respondió (límite de llamadas por segundo): una pausa y
+  // de 5 en 5. Lo que siga fallando sale del conteo y se avisa (4-dic-2026).
+  const fallidos = cts.filter(id=>datos[id] && datos[id].err && !datos[id].tasks);
+  if(fallidos.length){
+    avisa && avisa(`Reintentando las tareas de ${fallidos.length} contacto${fallidos.length===1?"":"s"}…`);
+    await new Promise(r=>setTimeout(r, 2500));
+    for(let i=0; i<fallidos.length; i+=5){
+      if(syncCancelado("sla")) return null;
+      try{ const r = await slaFn({ action:"tareasContactos", ids: fallidos.slice(i, i+5) }); (r.contactos||[]).forEach(x=>{ if(!(x.err && !x.tasks)) datos[x.id] = x; }); }
+      catch(e){ /* se quedan como fallidos */ }
+    }
   }
   return { porU, cts: datos, llaves:[...llaves], errCts: Object.values(datos).filter(x=>x.err && !x.tasks).length, t: Date.now() };
 }
@@ -9756,14 +9770,25 @@ async function slaSync(){
       if(syncCancelado("sla")){ toast("Reporte cancelado"); return; }
       const ids = aBarrer.slice(i,i+8).map(c=>c.id);
       const opts = {}; ids.forEach(id=>{ if(sweepOpts[id]) opts[id] = sweepOpts[id]; });
+      const barrer = (lote)=> slaFn({action:"sweep", ids:lote, ...(pcX ? { excluir: pcX.epc } : {}),
+        ...(lote.some(id=>opts[id]) ? { opts: Object.fromEntries(lote.filter(id=>opts[id]).map(id=>[id, opts[id]])) } : {})});
       try{
-        const res = await slaFn({action:"sweep", ids, ...(Object.keys(opts).length ? { opts } : {}), ...(pcX ? { excluir: pcX.epc } : {})});
+        const res = await barrer(ids);
         (res.results||[]).forEach(r=>{ sweepMap[r.id]=r; });
       }catch(e){
+        // Un lote que tarda más de lo que Netlify permite (~30 s: un lead con un historial enorme)
+        // se cortaba y sus 8 leads quedaban sin conversaciones (4-dic-2026). Se reintenta lead por
+        // lead: así solo queda fuera el que de verdad no se puede leer.
+        let sinLeer = 0;
+        for(const id of ids){
+          if(syncCancelado("sla")){ toast("Reporte cancelado"); return; }
+          try{ const r1 = await barrer([id]); (r1.results||[]).forEach(r=>{ sweepMap[r.id]=r; }); }
+          catch(e2){ sinLeer++; }
+        }
         // Un lote fallido deja a esos leads sin conversaciones, y sin conversaciones se leen
         // como "nunca los tocó": el asesor baja de nota por un error de red. Se cuenta y se
         // reporta en el encabezado del reporte en vez de desaparecer.
-        lotesFallidos++; leadsSinBarrer += ids.length;
+        if(sinLeer){ lotesFallidos++; leadsSinBarrer += sinLeer; }
       }
       const done=Math.min(i+8,aBarrer.length);
       bar.style.width=(14+Math.round(done/Math.max(1,aBarrer.length)*80))+"%";
